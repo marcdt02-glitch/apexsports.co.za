@@ -23,6 +23,7 @@ import PortalLogin from './pages/Portal/PortalLogin';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AdminDashboard } from './pages/Portal/AdminDashboard';
 import { ApexAgent } from './components/ApexAI/ApexAgent';
+import PrgPortal from './pages/PrgPortal';
 
 // Wrapper to handle scroll to top on route change
 const ScrollToTop = () => {
@@ -37,12 +38,14 @@ const ScrollToTop = () => {
 
 const InnerLayout: React.FC = () => {
   const location = useLocation();
-  // Hide Navbar/Footer only on Dashboard routes (e.g. /portal/123, /portal/team), show on Login (/portal)
+  // Hide Navbar/Footer on Dashboard routes (e.g. /portal/123, /portal/team) and the PRG HP Camp Portal (/prg)
   const isDashboard = /^\/portal\/.+/.test(location.pathname);
+  const isPrgPortal = location.pathname === '/prg' || location.pathname.startsWith('/prg/');
+  const hideChrome = isDashboard || isPrgPortal;
 
   return (
     <div className="flex flex-col min-h-screen bg-transparent text-white font-sans antialiased selection:bg-white selection:text-black">
-      {!isDashboard && <Navbar />}
+      {!hideChrome && <Navbar />}
       <main className="flex-grow">
         <Routes>
           <Route path="/" element={<Home />} />
@@ -59,6 +62,7 @@ const InnerLayout: React.FC = () => {
           <Route path="/payment-success" element={<PaymentSuccess />} />
 
 
+          <Route path="/prg" element={<ErrorBoundary><PrgPortal /></ErrorBoundary>} />
           <Route path="/portal" element={<PortalLogin />} />
           <Route path="/portal/team" element={<ErrorBoundary><TeamDashboard /></ErrorBoundary>} />
           <Route path="/portal/:athleteId" element={<ErrorBoundary><AthleteDashboard /></ErrorBoundary>} />
@@ -66,8 +70,8 @@ const InnerLayout: React.FC = () => {
           <Route path="/admin" element={<AdminDashboard />} />
         </Routes>
       </main>
-      {!isDashboard && <Footer />}
-      <ApexAgent />
+      {!hideChrome && <Footer />}
+      {!isPrgPortal && <ApexAgent />}
     </div>
   );
 };

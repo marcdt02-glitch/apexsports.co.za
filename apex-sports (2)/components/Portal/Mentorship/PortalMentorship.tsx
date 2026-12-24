@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Brain, Target, Compass, BookOpen, Calendar, Activity } from 'lucide-react';
 import SpatQuestionnaire from '../../Mentorship/SpatQuestionnaire';
+import SpatHistory from '../../Mentorship/SpatHistory';
 import RoutineEditor from '../../Mentorship/RoutineEditor';
 import ResourceLibrary from '../../Mentorship/ResourceLibrary';
 import GoalSetting from '../../GoalSetting';
@@ -12,6 +13,7 @@ interface PortalMentorshipProps {
 
 const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }) => {
     const [activeTab, setActiveTab] = useState<'overview' | 'goals' | 'assessment' | 'routines' | 'library'>('overview');
+    const [spatHistoryRefreshKey, setSpatHistoryRefreshKey] = useState(0);
 
     const tabs = [
         { id: 'overview', label: 'Overview', icon: Compass },
@@ -86,6 +88,12 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
                                 </button>
                             </div>
                         </div>
+                        <SpatHistory
+                            key={spatHistoryRefreshKey}
+                            athleteName={athleteName}
+                            tier={tier}
+                            onStartNew={() => setActiveTab('assessment')}
+                        />
                     </div>
                 )}
 
@@ -97,8 +105,18 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
 
                 {/* TAB: SPAT (UNLOCKED) */}
                 {activeTab === 'assessment' && (
-                    <div className="animate-fade-in">
-                        <SpatQuestionnaire athleteName={athleteName} tier={tier} />
+                    <div className="animate-fade-in space-y-10">
+                        <SpatQuestionnaire
+                            athleteName={athleteName}
+                            tier={tier}
+                            onSaved={() => setSpatHistoryRefreshKey((k) => k + 1)}
+                            onViewHistory={() => setActiveTab('overview')}
+                        />
+                        <SpatHistory
+                            key={spatHistoryRefreshKey}
+                            athleteName={athleteName}
+                            tier={tier}
+                        />
                     </div>
                 )}
 
