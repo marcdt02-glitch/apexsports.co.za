@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { Session, User } from '@supabase/supabase-js';
 import {
   Mail,
@@ -14,6 +15,7 @@ import {
   Loader2,
   User as UserIcon,
   ShieldCheck,
+  LayoutDashboard,
 } from 'lucide-react';
 import {
   supabase,
@@ -22,6 +24,7 @@ import {
   AthleteProfile,
   SpatAssessmentRecord,
 } from '../lib/supabase';
+import { useData } from '../context/DataContext';
 import { ApexLogo } from '../components/ApexLogo';
 import SpatQuestionnaire from '../components/Mentorship/SpatQuestionnaire';
 import SpatHistory from '../components/Mentorship/SpatHistory';
@@ -50,6 +53,9 @@ const GoogleMark: React.FC = () => (
 );
 
 const PrgPortal: React.FC = () => {
+  const navigate = useNavigate();
+  const { upsertSupabasePrgAthlete } = useData();
+
   // Auth & Profile State
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -383,6 +389,12 @@ const PrgPortal: React.FC = () => {
 
   const handleAssessmentSaved = (record: SpatAssessmentRecord) => {
     setAssessments((prev) => [record, ...prev.filter((item) => item.id !== record.id)]);
+  };
+
+  const handleOpenPrgApexPortal = () => {
+    if (!profile) return;
+    upsertSupabasePrgAthlete(profile);
+    navigate(`/portal/${profile.id}`);
   };
 
   const renderBrandMark = (sizeClass = 'w-10 h-10') =>
@@ -819,14 +831,24 @@ const PrgPortal: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors shrink-0"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sign Out</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenPrgApexPortal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-neutral-200 transition-colors"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Apex Portal</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}

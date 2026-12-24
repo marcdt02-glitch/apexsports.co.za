@@ -22,6 +22,7 @@ import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { generateTechnicalReport, generateDevelopmentReport, generateExecutiveReport, generateQuarterlyReport } from '../../services/ReportService';
 import { PortalCoaching } from '../../components/Coaching/PortalCoaching';
+import { supabase } from '../../lib/supabase';
 
 
 
@@ -151,6 +152,7 @@ const WrappedNavItem = ({ active, onClick, icon: Icon, label, theme }: any) => {
 
 const AthleteDashboard: React.FC = () => {
     const { athleteId } = useParams<{ athleteId: string }>();
+    const navigate = useNavigate();
     const { getAthlete } = useData();
 
     // Color State
@@ -1004,11 +1006,24 @@ const AthleteDashboard: React.FC = () => {
                             })()}
                         </div>
 
-                        <div className="mt-auto px-6">
-                            <Link to="/" className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-500 hover:bg-neutral-800 transition-all">
+                        <div className="mt-auto px-6 space-y-2">
+                            {athlete.membershipType === 'PRG' && (
+                                <Link to="/prg" className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-300 hover:bg-neutral-800 hover:text-white transition-all text-sm font-semibold">
+                                    <Shield className="w-5 h-5" />
+                                    PRG Camp Hub
+                                </Link>
+                            )}
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    await supabase.auth.signOut().catch(() => {});
+                                    navigate(athlete.membershipType === 'PRG' ? '/prg' : '/');
+                                }}
+                                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-500 hover:bg-neutral-800 transition-all"
+                            >
                                 <LogOut className="w-5 h-5" />
                                 Logout
-                            </Link>
+                            </button>
                         </div>
                     </div>
 

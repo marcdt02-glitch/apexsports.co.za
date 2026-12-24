@@ -1,15 +1,47 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Lock, ArrowRight, User } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { Lock, ArrowRight, User, ShieldCheck } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { supabase, isSupabaseConfigured, AthleteProfile } from '../../lib/supabase';
 
 const PortalLogin: React.FC = () => {
     const [athleteId, setAthleteId] = useState('');
     const [pin, setPin] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
+    const [prgProfile, setPrgProfile] = useState<AthleteProfile | null>(null);
     const navigate = useNavigate();
-    const { fetchAndAddAthlete } = useData() as any;
+    const { fetchAndAddAthlete, upsertSupabasePrgAthlete } = useData() as any;
+
+    useEffect(() => {
+        if (!isSupabaseConfigured) return;
+        let active = true;
+
+        supabase.auth.getSession().then(async ({ data: { session } }) => {
+            if (!session?.user || !active) return;
+            const { data } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', session.user.id)
+                .maybeSingle();
+            if (data && active) {
+                setPrgProfile(data as AthleteProfile);
+            }
+        });
+
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const handleContinueAsPrg = () => {
+        if (!prgProfile) {
+            navigate('/prg');
+            return;
+        }
+        upsertSupabasePrgAthlete(prgProfile);
+        navigate(`/portal/${prgProfile.id}`);
+    };
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -142,7 +174,30 @@ const PortalLogin: React.FC = () => {
                     </button>
                 </form>
 
-                <div className="mt-10 pt-6 border-t border-white/5 space-y-4">
+                <div className="mt-8 pt-6 border-t border-white/10 space-y-3">
+                    {prgProfile ? (
+                        <button
+                            type="button"
+                            onClick={handleContinueAsPrg}
+                            className="w-full py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm flex items-center justify-center gap-2 hover:bg-neutral-200 transition-all"
+                        >
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>
+                                Continue as {[prgProfile.first_name, prgProfile.last_name].filter(Boolean).join(' ') || prgProfile.email} (PRG)
+                            </span>
+                            <ArrowRight className="w-4 h-4" />
+                        </button>
+                    ) : (
+                        <Link
+                            to="/prg"
+                            className="w-full py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm flex items-center justify-center gap-2 hover:bg-neutral-200 transition-all"
+                        >
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>PRG HP Camp Sign In (Google / Email)</span>
+                            <ArrowRight className="w-4 h-4" />
+                        </Link>
+                    )}
+
                     <a
                         href="mailto:marc@apexsports.co.za?subject=New Athlete Application"
                         className="block w-full py-3 rounded-xl border border-white/10 text-gray-400 font-bold text-sm text-center hover:bg-white/5 hover:text-white transition-all hover:border-white/20"
