@@ -21,6 +21,7 @@ import {
   supabase,
   isSupabaseConfigured,
   supabaseConfigError,
+  fetchSpatAssessmentsForAthlete,
   AthleteProfile,
   SpatAssessmentRecord,
 } from '../lib/supabase';
@@ -66,6 +67,7 @@ const PrgPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'spat' | 'history'>('spat');
   const [assessments, setAssessments] = useState<SpatAssessmentRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   // Email/Password Auth Form State
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -108,19 +110,19 @@ const PrgPortal: React.FC = () => {
 
   const fetchAssessments = useCallback(async (userId: string) => {
     setHistoryLoading(true);
+    setHistoryError(null);
     try {
-      const { data, error } = await supabase
-        .from('spat_assessments')
-        .select('*')
-        .eq('athlete_id', userId)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      const rows = (data as SpatAssessmentRecord[]) || [];
+      const { data: rows, error } = await fetchSpatAssessmentsForAthlete(userId);
+      if (error) {
+        console.error('Error fetching SPAT assessments:', error);
+        setHistoryError(error);
+        return [];
+      }
       setAssessments(rows);
       return rows;
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching SPAT assessments:', err);
+      setHistoryError(err?.message || 'Unable to load saved SPAT assessments.');
       return [];
     } finally {
       setHistoryLoading(false);
@@ -210,7 +212,7 @@ const PrgPortal: React.FC = () => {
       if (!mounted) return;
       setSession(nextSession);
 
-      if (event === 'SIGNED_IN' && nextSession?.user) {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && nextSession?.user) {
         setAuthError(null);
         setAuthNotice(null);
         loadUserWorkspace(nextSession.user);
@@ -922,6 +924,7 @@ const PrgPortal: React.FC = () => {
               tier={profile.access_tier || 'pilot'}
               assessments={assessments}
               loading={historyLoading}
+              error={historyError}
               monochrome
               onStartNew={() => {
                 setActiveTab('spat');

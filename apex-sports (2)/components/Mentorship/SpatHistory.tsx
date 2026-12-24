@@ -18,7 +18,13 @@ import {
   Plus,
   AlertCircle,
 } from 'lucide-react';
-import { supabase, SpatAssessmentRecord, SpatSubscaleScores } from '../../lib/supabase';
+import {
+  supabase,
+  fetchSpatAssessmentsForAthlete,
+  getAssessmentTimestamp,
+  SpatAssessmentRecord,
+  SpatSubscaleScores,
+} from '../../lib/supabase';
 import { downloadSpatDiagramPng, downloadSpatReportPdf } from '../../utils/spatExport';
 
 const SUBSCALE_LABELS: Record<keyof SpatSubscaleScores, string> = {
@@ -43,6 +49,7 @@ interface SpatHistoryProps {
   tier?: string;
   assessments?: SpatAssessmentRecord[];
   loading?: boolean;
+  error?: string | null;
   monochrome?: boolean;
   onStartNew?: () => void;
   onRefresh?: () => void;
@@ -80,13 +87,14 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
   tier = 'pilot',
   assessments: externalAssessments,
   loading: externalLoading,
+  error: externalError,
   monochrome = false,
   onStartNew,
   onRefresh,
 }) => {
   const [internalAssessments, setInternalAssessments] = useState<SpatAssessmentRecord[]>([]);
   const [internalLoading, setInternalLoading] = useState<boolean>(!externalAssessments);
-  const [error, setError] = useState<string | null>(null);
+  const [internalError, setInternalError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hasSupabaseUser, setHasSupabaseUser] = useState<boolean>(Boolean(athleteId || externalAssessments));
   const chartRef = useRef<HTMLDivElement>(null);
@@ -94,6 +102,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
   const isControlled = externalAssessments !== undefined;
   const assessments = isControlled ? externalAssessments : internalAssessments;
   const isLoading = isControlled ? Boolean(externalLoading) : internalLoading;
+  const error = isControlled ? (externalError ?? null) : internalError;
 
   const fetchHistory = async () => {
     if (isControlled) {
@@ -102,7 +111,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
     }
 
     setInternalLoading(true);
-    setError(null);
+    setInternalError(null);
     try {
       let targetUserId = athleteId;
       if (!targetUserId) {
@@ -119,20 +128,16 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
       }
 
       setHasSupabaseUser(true);
-      const { data, error: fetchError } = await supabase
-        .from('spat_assessments')
-        .select('*')
-        .eq('athlete_id', targetUserId)
-        .order('created_at', { ascending: false });
+      const { data, error: fetchError } = await fetchSpatAssessmentsForAthlete(targetUserId);
 
       if (fetchError) {
-        throw fetchError;
+        throw new Error(fetchError);
       }
 
-      setInternalAssessments((data as SpatAssessmentRecord[]) || []);
+      setInternalAssessments(data);
     } catch (err: any) {
       console.error('Failed to load SPAT history:', err);
-      setError(err?.message || 'Unable to load saved SPAT assessments.');
+      setInternalError(err?.message || 'Unable to load saved SPAT assessments.');
     } finally {
       setInternalLoading(false);
     }
@@ -167,7 +172,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
     try {
       await downloadSpatDiagramPng(chartRef.current, {
         athleteName,
-        dateLabel: formatDate(selected.created_at),
+        dateLabel: formatDate(getAssessmentTimestamp(selected)),
         tier,
         scores: selected.subscale_scores,
         totalScore: Number(selected.total_score) || 0,
@@ -182,7 +187,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
     try {
       await downloadSpatReportPdf(chartRef.current, {
         athleteName,
-        dateLabel: formatDate(selected.created_at),
+        dateLabel: formatDate(getAssessmentTimestamp(selected)),
         tier,
         scores: selected.subscale_scores,
         totalScore: Number(selected.total_score) || 0,
@@ -333,7 +338,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                     Selected Profile
                   </p>
                   <h3 className="text-lg sm:text-xl font-black text-white">
-                    {formatDateTime(selected.created_at)}
+                    {formatDateTime(getAssessmentTimestamp(selected))}
                   </h3>
                 </div>
                 <div className="px-3.5 py-1.5 rounded-full bg-white text-black font-black text-sm">
@@ -457,7 +462,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                         }`}
                       />
                       <span className="text-xs font-bold truncate">
-                        {formatDate(item.created_at)}
+                        {formatDate(getAssessmentTimestamp(item))}
                       </span>
                       {idx === 0 && (
                         <span

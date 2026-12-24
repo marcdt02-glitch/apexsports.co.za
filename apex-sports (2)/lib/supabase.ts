@@ -101,5 +101,55 @@ export interface SpatAssessmentRecord {
   raw_responses: Record<string, number>;
   subscale_scores: SpatSubscaleScores;
   total_score: number;
-  created_at: string;
+  created_at?: string;
+  completed_at?: string;
+  submitted_at?: string;
+  assessed_at?: string;
+  inserted_at?: string;
+  updated_at?: string;
 }
+
+export const getAssessmentTimestamp = (record?: Partial<SpatAssessmentRecord> | null): string => {
+  if (!record) return new Date().toISOString();
+  return (
+    record.created_at ||
+    record.completed_at ||
+    record.submitted_at ||
+    record.assessed_at ||
+    record.inserted_at ||
+    record.updated_at ||
+    new Date().toISOString()
+  );
+};
+
+export const fetchSpatAssessmentsForAthlete = async (
+  athleteId: string
+): Promise<{ data: SpatAssessmentRecord[]; error: string | null }> => {
+  const { data, error } = await supabase
+    .from('spat_assessments')
+    .select('*')
+    .eq('athlete_id', athleteId)
+    .order('created_at', { ascending: false });
+
+  if (!error) {
+    return { data: (data as SpatAssessmentRecord[]) || [], error: null };
+  }
+
+  // Fallback if `created_at` doesn't exist on `public.spat_assessments`
+  const fallback = await supabase
+    .from('spat_assessments')
+    .select('*')
+    .eq('athlete_id', athleteId);
+
+  if (fallback.error) {
+    return { data: [], error: fallback.error.message || error.message };
+  }
+
+  const rows = ((fallback.data as SpatAssessmentRecord[]) || []).sort((a, b) => {
+    const ta = new Date(getAssessmentTimestamp(a)).getTime() || 0;
+    const tb = new Date(getAssessmentTimestamp(b)).getTime() || 0;
+    return tb - ta;
+  });
+
+  return { data: rows, error: null };
+};
