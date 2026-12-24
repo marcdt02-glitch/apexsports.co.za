@@ -1,18 +1,70 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const sanitizeEnvValue = (raw?: string): string => {
+  if (!raw) return '';
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+};
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+const normalizeSupabaseUrl = (raw?: string): { url: string | null; error: string | null } => {
+  let value = sanitizeEnvValue(raw);
+  if (!value) {
+    return {
+      url: null,
+      error: 'VITE_SUPABASE_URL is missing in your deployment environment variables.',
+    };
+  }
 
-if (!isSupabaseConfigured) {
-  console.error(
-    'Missing Supabase environment variables. Ensure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are defined in .env.local.'
-  );
+  if (value.startsWith('VITE_SUPABASE_URL=')) {
+    value = sanitizeEnvValue(value.slice('VITE_SUPABASE_URL='.length));
+  }
+
+  if (!/^https?:\/\//i.test(value) && value.includes('.supabase.co')) {
+    value = `https://${value}`;
+  }
+
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return {
+        url: null,
+        error: 'VITE_SUPABASE_URL must be a valid https:// URL.',
+      };
+    }
+    return { url: parsed.origin, error: null };
+  } catch {
+    return {
+      url: null,
+      error:
+        'VITE_SUPABASE_URL is not a valid https:// URL. Check Vercel Environment Variables to make sure it is set to https://iftzbgydwaklzoqtczmg.supabase.co (without quotes and not swapped with the anon key).',
+    };
+  }
+};
+
+const normalizeAnonKey = (raw?: string): string => {
+  let value = sanitizeEnvValue(raw);
+  if (value.startsWith('VITE_SUPABASE_ANON_KEY=')) {
+    value = sanitizeEnvValue(value.slice('VITE_SUPABASE_ANON_KEY='.length));
+  }
+  return value;
+};
+
+const normalizedUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
+const supabaseAnonKey = normalizeAnonKey(import.meta.env.VITE_SUPABASE_ANON_KEY);
+
+export const supabaseConfigError: string | null =
+  normalizedUrl.error ||
+  (!supabaseAnonKey
+    ? 'VITE_SUPABASE_ANON_KEY is missing in your deployment environment variables.'
+    : null);
+
+export const isSupabaseConfigured = Boolean(normalizedUrl.url && supabaseAnonKey);
+
+if (supabaseConfigError) {
+  console.error('Supabase configuration issue:', supabaseConfigError);
 }
 
 export const supabase = createClient(
-  supabaseUrl || 'https://placeholder.supabase.co',
+  normalizedUrl.url || 'https://placeholder.supabase.co',
   supabaseAnonKey || 'placeholder-anon-key',
   {
     auth: {

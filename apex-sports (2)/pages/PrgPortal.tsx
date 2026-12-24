@@ -18,6 +18,7 @@ import {
 import {
   supabase,
   isSupabaseConfigured,
+  supabaseConfigError,
   AthleteProfile,
   SpatAssessmentRecord,
 } from '../lib/supabase';
@@ -447,9 +448,13 @@ const PrgPortal: React.FC = () => {
               <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 flex items-start gap-3 text-xs text-neutral-300">
                 <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
                 <span>
-                  Backend environment variables are not configured yet. Add{' '}
-                  <code className="text-white">VITE_SUPABASE_URL</code> and{' '}
-                  <code className="text-white">VITE_SUPABASE_ANON_KEY</code>.
+                  {supabaseConfigError || (
+                    <>
+                      Backend environment variables are not configured yet. Add{' '}
+                      <code className="text-white">VITE_SUPABASE_URL</code> and{' '}
+                      <code className="text-white">VITE_SUPABASE_ANON_KEY</code>.
+                    </>
+                  )}
                 </span>
               </div>
             )}
