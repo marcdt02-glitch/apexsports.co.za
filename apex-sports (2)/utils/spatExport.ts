@@ -124,16 +124,20 @@ export const downloadSpatDiagramPng = async (
   const ctx = out.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable.');
 
-  // Pure monochrome black card background
-  ctx.fillStyle = '#050505';
+  // PRG Navy, Maroon & Gold card background
+  const bgGrad = ctx.createLinearGradient(0, 0, outW, outH);
+  bgGrad.addColorStop(0, '#0e1a36');
+  bgGrad.addColorStop(0.55, '#142347');
+  bgGrad.addColorStop(1, '#1e1020');
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, outW, outH);
 
-  // Outer subtle border
+  // Outer gold-tinted border
   drawRoundedRect(ctx, 28, 28, outW - 56, outH - 56, 36);
-  ctx.fillStyle = '#0a0a0a';
+  ctx.fillStyle = '#132042';
   ctx.fill();
-  ctx.strokeStyle = '#262626';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(206, 184, 136, 0.35)';
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
   const fontSans = 'Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif';
@@ -146,27 +150,30 @@ export const downloadSpatDiagramPng = async (
     });
 
   // Header
-  ctx.fillStyle = '#737373';
+  ctx.fillStyle = '#ceb888';
   ctx.font = `700 18px ${fontSans}`;
-  ctx.fillText('APEX SPORTS  ·  SPAT PROFILE', 76, 98);
+  ctx.fillText('APEX SPORTS  ·  PRG SPAT PROFILE', 76, 98);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = `900 40px ${fontSans}`;
   ctx.fillText(meta.athleteName || 'Athlete', 76, 148);
 
-  ctx.fillStyle = '#a3a3a3';
+  ctx.fillStyle = '#cbd5e1';
   ctx.font = `500 20px ${fontSans}`;
   ctx.fillText(dateText, 76, 182);
 
-  // Total Score Pill (top right)
+  // Total Score Pill (top right - PRG Maroon + Gold)
   drawRoundedRect(ctx, outW - 296, 84, 220, 88, 22);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#800000';
   ctx.fill();
-  ctx.fillStyle = '#525252';
+  ctx.strokeStyle = '#ceb888';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#ceb888';
   ctx.font = `700 14px ${fontSans}`;
   ctx.textAlign = 'center';
   ctx.fillText('TOTAL SCORE', outW - 186, 114);
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = '#ffffff';
   ctx.font = `900 34px ${fontSans}`;
   ctx.fillText(`${meta.totalScore} / 240`, outW - 186, 154);
   ctx.textAlign = 'left';
@@ -177,9 +184,9 @@ export const downloadSpatDiagramPng = async (
   const panelW = outW - 152;
   const panelH = 690;
   drawRoundedRect(ctx, panelX, panelY, panelW, panelH, 28);
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = '#0e1935';
   ctx.fill();
-  ctx.strokeStyle = '#262626';
+  ctx.strokeStyle = 'rgba(206, 184, 136, 0.25)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -205,14 +212,14 @@ export const downloadSpatDiagramPng = async (
     const val = Number(meta.scores[item.key]) || 0;
 
     drawRoundedRect(ctx, cx, cardsY, cardW, cardH, 20);
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = '#0e1935';
     ctx.fill();
-    ctx.strokeStyle = '#262626';
+    ctx.strokeStyle = 'rgba(206, 184, 136, 0.25)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#737373';
+    ctx.fillStyle = '#ceb888';
     ctx.font = `700 15px ${fontSans}`;
     ctx.fillText(item.key, cx + cardW / 2, cardsY + 42);
 
@@ -220,29 +227,32 @@ export const downloadSpatDiagramPng = async (
     ctx.font = `900 44px ${fontSans}`;
     ctx.fillText(String(val), cx + cardW / 2, cardsY + 104);
 
-    ctx.fillStyle = '#737373';
+    ctx.fillStyle = '#94a3b8';
     ctx.font = `600 16px ${fontSans}`;
     ctx.fillText('/ 48', cx + cardW / 2, cardsY + 134);
 
-    // Subtle progress bar
+    // Maroon-to-gold progress bar
     const barW = cardW - 36;
     const barX = cx + 18;
     const barY = cardsY + 154;
     drawRoundedRect(ctx, barX, barY, barW, 8, 4);
-    ctx.fillStyle = '#262626';
+    ctx.fillStyle = '#1e3160';
     ctx.fill();
 
     const fillW = Math.max(8, Math.min(1, val / 48) * barW);
+    const barGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+    barGrad.addColorStop(0, '#800000');
+    barGrad.addColorStop(1, '#ceb888');
     drawRoundedRect(ctx, barX, barY, fillW, 8, 4);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = barGrad;
     ctx.fill();
   });
 
   // Footer
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#525252';
+  ctx.fillStyle = 'rgba(206, 184, 136, 0.7)';
   ctx.font = `600 15px ${fontSans}`;
-  ctx.fillText('apexsports.co.za  ·  Sport Psychology Assessment Tool', outW / 2, outH - 58);
+  ctx.fillText('apexsports.co.za  ·  PRG High-Performance Portal', outW / 2, outH - 58);
 
   const link = document.createElement('a');
   link.download = `${safeFilename(meta.athleteName)}_SPAT_Diagram.png`;
@@ -277,44 +287,45 @@ export const downloadSpatReportPdf = async (
       year: 'numeric',
     });
 
-  // Clean dark page background (matches monochrome Apex aesthetic)
-  pdf.setFillColor(5, 5, 5);
+  // PRG Navy page background
+  pdf.setFillColor(14, 26, 54);
   pdf.rect(0, 0, pageW, pageH, 'F');
 
   // Header Bar
-  pdf.setFillColor(14, 14, 14);
-  pdf.setDrawColor(38, 38, 38);
+  pdf.setFillColor(22, 36, 71);
+  pdf.setDrawColor(206, 184, 136);
   pdf.roundedRect(margin, margin, contentW, 34, 5, 5, 'FD');
 
-  pdf.setTextColor(140, 140, 140);
+  pdf.setTextColor(206, 184, 136);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(8);
-  pdf.text('APEX SPORTS  ·  MENTAL PERFORMANCE PROFILE', margin + 7, margin + 10);
+  pdf.text('APEX SPORTS  ·  PRG MENTAL PERFORMANCE PROFILE', margin + 7, margin + 10);
 
   pdf.setTextColor(255, 255, 255);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(18);
   pdf.text(meta.athleteName || 'Athlete', margin + 7, margin + 21);
 
-  pdf.setTextColor(163, 163, 163);
+  pdf.setTextColor(203, 213, 225);
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(9);
   pdf.text(`Date: ${dateText}`, margin + 7, margin + 28.5);
 
-  // Total Score Badge (right side of header)
+  // Total Score Badge (right side of header - PRG Maroon + Gold)
   const badgeW = 42;
   const badgeH = 20;
   const badgeX = pageW - margin - badgeW - 7;
   const badgeY = margin + 7;
-  pdf.setFillColor(255, 255, 255);
-  pdf.roundedRect(badgeX, badgeY, badgeW, badgeH, 4, 4, 'F');
+  pdf.setFillColor(128, 0, 0);
+  pdf.setDrawColor(206, 184, 136);
+  pdf.roundedRect(badgeX, badgeY, badgeW, badgeH, 4, 4, 'FD');
 
-  pdf.setTextColor(80, 80, 80);
+  pdf.setTextColor(206, 184, 136);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7);
   pdf.text('TOTAL SCORE', badgeX + badgeW / 2, badgeY + 6.5, { align: 'center' });
 
-  pdf.setTextColor(0, 0, 0);
+  pdf.setTextColor(255, 255, 255);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(14);
   pdf.text(`${meta.totalScore} / 240`, badgeX + badgeW / 2, badgeY + 15.5, { align: 'center' });
@@ -322,8 +333,8 @@ export const downloadSpatReportPdf = async (
   // Spider Diagram Card
   const cardY = margin + 42;
   const cardH = 142;
-  pdf.setFillColor(10, 10, 10);
-  pdf.setDrawColor(38, 38, 38);
+  pdf.setFillColor(19, 32, 66);
+  pdf.setDrawColor(78, 92, 128);
   pdf.roundedRect(margin, cardY, contentW, cardH, 6, 6, 'FD');
 
   const pad = 8;
@@ -348,11 +359,11 @@ export const downloadSpatReportPdf = async (
     const val = Number(meta.scores[item.key]) || 0;
     const pct = Math.round((val / 48) * 100);
 
-    pdf.setFillColor(14, 14, 14);
-    pdf.setDrawColor(38, 38, 38);
+    pdf.setFillColor(22, 36, 71);
+    pdf.setDrawColor(78, 92, 128);
     pdf.roundedRect(x, gridY, colW, colH, 4, 4, 'FD');
 
-    pdf.setTextColor(140, 140, 140);
+    pdf.setTextColor(206, 184, 136);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.text(item.key, x + colW / 2, gridY + 8, { align: 'center' });
@@ -362,35 +373,35 @@ export const downloadSpatReportPdf = async (
     pdf.setFontSize(17);
     pdf.text(String(val), x + colW / 2, gridY + 19, { align: 'center' });
 
-    pdf.setTextColor(130, 130, 130);
+    pdf.setTextColor(180, 195, 220);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7.5);
     pdf.text(`/ 48 (${pct}%)`, x + colW / 2, gridY + 25.5, { align: 'center' });
 
-    // Progress bar
+    // Progress bar (Maroon fill)
     const barX = x + 4;
     const barY = gridY + 30.5;
     const barW = colW - 8;
-    pdf.setFillColor(38, 38, 38);
+    pdf.setFillColor(35, 52, 95);
     pdf.roundedRect(barX, barY, barW, 2.2, 1, 1, 'F');
-    pdf.setFillColor(255, 255, 255);
+    pdf.setFillColor(206, 184, 136);
     pdf.roundedRect(barX, barY, Math.max(2, (val / 48) * barW), 2.2, 1, 1, 'F');
   });
 
   // Subscale Legend Table
   const legendY = gridY + colH + 10;
-  pdf.setFillColor(14, 14, 14);
-  pdf.setDrawColor(38, 38, 38);
+  pdf.setFillColor(22, 36, 71);
+  pdf.setDrawColor(78, 92, 128);
   pdf.roundedRect(margin, legendY, contentW, 28, 4, 4, 'FD');
 
-  pdf.setTextColor(163, 163, 163);
+  pdf.setTextColor(206, 184, 136);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(8);
   pdf.text('SUBSCALE KEY', margin + 6, legendY + 7.5);
 
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8.5);
-  pdf.setTextColor(220, 220, 220);
+  pdf.setTextColor(226, 232, 240);
   pdf.text(
     'FCW: Freedom From Worry    ·    GS: Goal Setting    ·    V: Visualization',
     margin + 6,
@@ -403,7 +414,7 @@ export const downloadSpatReportPdf = async (
   );
 
   // Footer
-  pdf.setTextColor(115, 115, 115);
+  pdf.setTextColor(206, 184, 136);
   pdf.setFontSize(8);
   pdf.text('apexsports.co.za  ·  PRG HP Camp Portal', pageW / 2, pageH - 10, { align: 'center' });
 

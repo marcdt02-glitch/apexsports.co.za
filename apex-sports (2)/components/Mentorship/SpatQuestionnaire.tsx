@@ -86,6 +86,7 @@ interface SpatProps {
     tier: string;
     athleteId?: string;
     monochrome?: boolean;
+    prgTheme?: boolean;
     onSaved?: (record: SpatAssessmentRecord) => void;
     onViewHistory?: () => void;
 }
@@ -95,6 +96,7 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
     tier,
     athleteId,
     monochrome = false,
+    prgTheme = false,
     onSaved,
     onViewHistory,
 }) => {
@@ -228,16 +230,22 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
         return (
             <div className="space-y-6 sm:space-y-8 animate-in fade-in zoom-in duration-500">
                 {saveStatus === 'saved' && (
-                    <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-300">
+                    <div className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-xs ${
+                        prgTheme
+                            ? 'bg-[#162447]/90 border border-[#ceb888]/30 text-slate-200'
+                            : 'bg-neutral-950 border border-neutral-800 text-neutral-300'
+                    }`}>
                         <div className="flex items-center gap-2">
-                            <CheckCircle className="w-4 h-4 text-white shrink-0" />
+                            <CheckCircle className={`w-4 h-4 shrink-0 ${prgTheme ? 'text-[#ceb888]' : 'text-white'}`} />
                             <span>Assessment saved to your profile and synced across devices.</span>
                         </div>
                         {onViewHistory && (
                             <button
                                 type="button"
                                 onClick={onViewHistory}
-                                className="text-white font-bold underline underline-offset-4 hover:text-neutral-300 shrink-0"
+                                className={`font-bold underline underline-offset-4 shrink-0 ${
+                                    prgTheme ? 'text-[#ceb888] hover:text-white' : 'text-white hover:text-neutral-300'
+                                }`}
                             >
                                 View History
                             </button>
@@ -246,48 +254,60 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                 )}
 
                 {saveStatus === 'error' && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-neutral-950 border border-neutral-700 text-xs text-neutral-200">
+                    <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl text-xs ${
+                        prgTheme
+                            ? 'bg-[#2a121b] border border-[#800000] text-slate-100'
+                            : 'bg-neutral-950 border border-neutral-700 text-neutral-200'
+                    }`}>
                         <div className="flex items-start gap-2">
-                            <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                            <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${prgTheme ? 'text-[#ceb888]' : 'text-white'}`} />
                             <div>
                                 <p className="font-bold text-white">Results computed, but cloud save failed</p>
-                                <p className="text-neutral-400 mt-0.5">{saveError}</p>
+                                <p className="text-slate-300 mt-0.5">{saveError}</p>
                             </div>
                         </div>
                         <button
                             type="button"
                             onClick={persistAssessment}
                             disabled={isSaving}
-                            className="px-4 py-2 rounded-full bg-white text-black font-bold uppercase tracking-wider text-xs hover:bg-neutral-200 transition-colors disabled:opacity-50 shrink-0"
+                            className="px-4 py-2 rounded-full bg-[#ceb888] text-[#0d1730] font-bold uppercase tracking-wider text-xs hover:bg-[#decba0] transition-colors disabled:opacity-50 shrink-0"
                         >
                             {isSaving ? 'Retrying...' : 'Retry Save'}
                         </button>
                     </div>
                 )}
 
-                <div ref={chartRef} className="bg-black p-6 sm:p-8 rounded-3xl border border-neutral-800 text-center">
+                <div ref={chartRef} className={`p-6 sm:p-8 rounded-3xl border text-center ${
+                    prgTheme
+                        ? 'bg-[#132042]/95 border-[#ceb888]/25 shadow-xl'
+                        : 'bg-black border-neutral-800'
+                }`}>
                     <h2 className="text-2xl sm:text-3xl font-black text-white mb-2">Mental Performance Profile</h2>
-                    <p className="text-gray-400 text-sm mb-4">Based on the BIG-5 Sport Psych Assessment Tool</p>
+                    <p className="text-slate-300 text-sm mb-4">Based on the BIG-5 Sport Psych Assessment Tool</p>
 
-                    <div className="inline-flex items-baseline gap-2 px-5 py-2 rounded-full bg-neutral-950 border border-neutral-800 mb-6">
-                        <span className="text-[11px] font-mono uppercase tracking-widest text-neutral-400">Total Score</span>
+                    <div className={`inline-flex items-baseline gap-2 px-5 py-2 rounded-full border mb-6 ${
+                        prgTheme
+                            ? 'bg-[#0e1935] border-[#ceb888]/35'
+                            : 'bg-neutral-950 border-neutral-800'
+                    }`}>
+                        <span className={`text-[11px] font-mono uppercase tracking-widest ${prgTheme ? 'text-[#ceb888]' : 'text-neutral-400'}`}>Total Score</span>
                         <span className="text-2xl font-black text-white">{totalScore}</span>
-                        <span className="text-xs text-neutral-500">/ 240</span>
+                        <span className="text-xs text-slate-400">/ 240</span>
                     </div>
 
                     <div className="h-[320px] sm:h-[400px] w-full max-w-2xl mx-auto">
                         <ResponsiveContainer width="100%" height="100%">
                             <RadarChart cx="50%" cy="50%" outerRadius="78%" data={radarData}>
-                                <PolarGrid stroke="#333" />
-                                <PolarAngleAxis dataKey="subject" tick={{ fill: 'white', fontSize: 12, fontWeight: 'bold' }} />
+                                <PolarGrid stroke={prgTheme ? '#2c4070' : '#333'} />
+                                <PolarAngleAxis dataKey="subject" tick={{ fill: prgTheme ? '#f1e5c8' : 'white', fontSize: 12, fontWeight: 'bold' }} />
                                 <PolarRadiusAxis angle={30} domain={[0, 48]} tick={false} axisLine={false} />
                                 <Radar
                                     name="Athlete"
                                     dataKey="A"
-                                    stroke={monochrome ? '#ffffff' : '#ef4444'}
+                                    stroke={prgTheme ? '#ceb888' : monochrome ? '#ffffff' : '#ef4444'}
                                     strokeWidth={3}
-                                    fill={monochrome ? '#ffffff' : '#ef4444'}
-                                    fillOpacity={monochrome ? 0.25 : 0.4}
+                                    fill={prgTheme ? '#800000' : monochrome ? '#ffffff' : '#ef4444'}
+                                    fillOpacity={prgTheme ? 0.5 : monochrome ? 0.25 : 0.4}
                                 />
                             </RadarChart>
                         </ResponsiveContainer>
@@ -298,7 +318,9 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                             <div
                                 key={key}
                                 className={`p-4 rounded-xl border ${
-                                    monochrome
+                                    prgTheme
+                                        ? 'bg-[#0e1935] border-[#ceb888]/25'
+                                        : monochrome
                                         ? 'bg-neutral-950 border-neutral-800'
                                         : score > 36
                                         ? 'bg-green-900/20 border-green-800'
@@ -307,10 +329,10 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                                         : 'bg-neutral-900 border-neutral-800'
                                 }`}
                             >
-                                <div className="text-[11px] text-gray-500 uppercase tracking-widest mb-1">{CATEGORIES[key as Category]}</div>
+                                <div className={`text-[11px] uppercase tracking-widest mb-1 ${prgTheme ? 'text-[#ceb888]' : 'text-gray-500'}`}>{CATEGORIES[key as Category]}</div>
                                 <div
                                     className={`text-2xl font-black ${
-                                        monochrome
+                                        prgTheme || monochrome
                                             ? 'text-white'
                                             : score > 36
                                             ? 'text-green-500'
@@ -320,7 +342,7 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                                     }`}
                                 >
                                     {score}
-                                    <span className="text-xs font-normal text-neutral-500 ml-1">/48</span>
+                                    <span className="text-xs font-normal text-slate-400 ml-1">/48</span>
                                 </div>
                             </div>
                         ))}
@@ -336,7 +358,11 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                             setSaveStatus('idle');
                             setSaveError(null);
                         }}
-                        className="flex items-center gap-2 bg-neutral-900 border border-neutral-800 text-white px-6 py-3 rounded-full font-bold text-sm hover:bg-neutral-800 transition-colors"
+                        className={`flex items-center gap-2 px-6 py-3 rounded-full font-bold text-sm transition-colors ${
+                            prgTheme
+                                ? 'bg-[#162447] border border-[#ceb888]/30 text-white hover:bg-[#1e3160]'
+                                : 'bg-neutral-900 border border-neutral-800 text-white hover:bg-neutral-800'
+                        }`}
                     >
                         <RefreshCw className="w-4 h-4" />
                         Retake Assessment
@@ -345,16 +371,28 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                         <button
                             type="button"
                             onClick={onViewHistory}
-                            className="flex items-center gap-2 bg-white text-black px-6 py-3 rounded-full font-bold text-sm hover:bg-neutral-200 transition-colors"
+                            className={`flex items-center gap-2 px-6 py-3 rounded-full font-bold text-sm transition-colors ${
+                                prgTheme
+                                    ? 'bg-[#800000] text-white border border-[#ceb888]/40 hover:bg-[#9b1c1c]'
+                                    : 'bg-white text-black hover:bg-neutral-200'
+                            }`}
                         >
                             View Saved History
                         </button>
                     )}
                     <div className="flex gap-2">
-                        <button type="button" onClick={handleSaveDiagramPng} className="flex items-center gap-2 bg-white text-black px-5 py-3 rounded-full font-bold hover:bg-neutral-200 transition-colors text-xs">
+                        <button type="button" onClick={handleSaveDiagramPng} className={`flex items-center gap-2 px-5 py-3 rounded-full font-bold transition-colors text-xs ${
+                            prgTheme
+                                ? 'bg-[#ceb888] text-[#0d1730] hover:bg-[#decba0]'
+                                : 'bg-white text-black hover:bg-neutral-200'
+                        }`}>
                             <ImageIcon className="w-4 h-4" /> Save Diagram PNG
                         </button>
-                        <button type="button" onClick={handleDownloadPDF} className="flex items-center gap-2 bg-neutral-900 border border-neutral-800 text-white px-5 py-3 rounded-full font-bold hover:bg-neutral-800 transition-colors text-xs">
+                        <button type="button" onClick={handleDownloadPDF} className={`flex items-center gap-2 px-5 py-3 rounded-full font-bold transition-colors text-xs ${
+                            prgTheme
+                                ? 'bg-[#162447] border border-[#ceb888]/30 text-white hover:bg-[#1e3160]'
+                                : 'bg-neutral-900 border border-neutral-800 text-white hover:bg-neutral-800'
+                        }`}>
                             <Download className="w-4 h-4" /> Download PDF
                         </button>
                     </div>
@@ -367,16 +405,26 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
         <div className="max-w-4xl mx-auto">
             <div className="mb-8">
                 <h2 className="text-2xl font-bold text-white mb-2">SPAT Assessment</h2>
-                <p className="text-gray-400 text-sm">Read each statement and indicate how it applies to you in important competitions.</p>
+                <p className="text-slate-300 text-sm">Read each statement and indicate how it applies to you in important competitions.</p>
 
                 {/* Progress Bar */}
-                <div className="mt-6 h-2 bg-neutral-900 border border-neutral-800 rounded-full overflow-hidden">
+                <div className={`mt-6 h-2.5 rounded-full overflow-hidden border ${
+                    prgTheme
+                        ? 'bg-[#0e1935] border-[#ceb888]/25'
+                        : 'bg-neutral-900 border-neutral-800'
+                }`}>
                     <div
-                        className={`h-full transition-all duration-300 ${monochrome ? 'bg-white' : 'bg-red-600'}`}
+                        className={`h-full transition-all duration-300 ${
+                            prgTheme
+                                ? 'bg-gradient-to-r from-[#800000] via-[#b91c1c] to-[#ceb888]'
+                                : monochrome
+                                ? 'bg-white'
+                                : 'bg-red-600'
+                        }`}
                         style={{ width: `${progress}%` }}
                     />
                 </div>
-                <div className="flex justify-between mt-2 text-xs text-gray-500 font-mono">
+                <div className={`flex justify-between mt-2 text-xs font-mono ${prgTheme ? 'text-[#ceb888]' : 'text-gray-500'}`}>
                     <span>{completedCount} / 40 Completed</span>
                     <span>{Math.round(progress)}%</span>
                 </div>
@@ -384,15 +432,22 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
 
             <div className="space-y-4 sm:space-y-6">
                 {QUESTIONS.map((q) => (
-                    <div key={q.id} className="bg-neutral-950 border border-neutral-800 p-5 sm:p-6 rounded-2xl group hover:border-neutral-700 transition-colors">
+                    <div
+                        key={q.id}
+                        className={`p-5 sm:p-6 rounded-2xl border transition-colors ${
+                            prgTheme
+                                ? 'bg-[#162447]/85 border-[#ceb888]/20 hover:border-[#ceb888]/45'
+                                : 'bg-neutral-950 border-neutral-800 hover:border-neutral-700'
+                        }`}
+                    >
                         <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center mb-5">
                             <div>
-                                <span className="text-xs text-gray-500 font-mono font-bold mb-1 block">Q{q.id}</span>
+                                <span className={`text-xs font-mono font-bold mb-1 block ${prgTheme ? 'text-[#ceb888]' : 'text-gray-500'}`}>Q{q.id}</span>
                                 <p className="text-white font-medium text-base sm:text-lg">{q.textEn}</p>
-                                <p className="text-gray-500 text-xs sm:text-sm italic mt-1">{q.textAf}</p>
+                                <p className={`text-xs sm:text-sm italic mt-1 ${prgTheme ? 'text-slate-300/80' : 'text-gray-500'}`}>{q.textAf}</p>
                             </div>
                             {answers[q.id] !== undefined && (
-                                <CheckCircle className={`w-5 h-5 flex-shrink-0 ${monochrome ? 'text-white' : 'text-green-500'}`} />
+                                <CheckCircle className={`w-5 h-5 flex-shrink-0 ${prgTheme ? 'text-[#ceb888]' : monochrome ? 'text-white' : 'text-green-500'}`} />
                             )}
                         </div>
 
@@ -403,16 +458,21 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                                     key={val}
                                     type="button"
                                     onClick={() => handleAnswer(q.id, val)}
-                                    className={`h-11 sm:h-10 rounded-lg font-bold text-sm transition-all ${answers[q.id] === val
-                                        ? 'bg-white text-black scale-105 shadow-lg'
-                                        : 'bg-neutral-900 border border-neutral-800 text-gray-400 hover:bg-neutral-800 hover:text-white'
-                                        }`}
+                                    className={`h-11 sm:h-10 rounded-lg font-bold text-sm transition-all ${
+                                        answers[q.id] === val
+                                            ? prgTheme
+                                                ? 'bg-[#ceb888] text-[#0d1730] scale-105 shadow-lg shadow-[#ceb888]/20'
+                                                : 'bg-white text-black scale-105 shadow-lg'
+                                            : prgTheme
+                                            ? 'bg-[#0e1935] border border-[#ceb888]/20 text-slate-300 hover:bg-[#1e3160] hover:text-white'
+                                            : 'bg-neutral-900 border border-neutral-800 text-gray-400 hover:bg-neutral-800 hover:text-white'
+                                    }`}
                                 >
                                     {val}
                                 </button>
                             ))}
                         </div>
-                        <div className="flex justify-between mt-2 text-[10px] text-gray-500 uppercase tracking-wider font-bold">
+                        <div className={`flex justify-between mt-2 text-[10px] uppercase tracking-wider font-bold ${prgTheme ? 'text-slate-400' : 'text-gray-500'}`}>
                             <span>Strongly Disagree</span>
                             <span>Strongly Agree</span>
                         </div>
@@ -426,9 +486,13 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                     onClick={handleSubmitAssessment}
                     disabled={completedCount < 40 || isSaving}
                     className={`w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-4 rounded-full font-bold text-base sm:text-lg transition-all ${completedCount === 40 && !isSaving
-                        ? monochrome
+                        ? prgTheme
+                            ? 'bg-[#800000] text-white border border-[#ceb888]/50 hover:bg-[#9b1c1c] hover:scale-[1.02] shadow-xl shadow-[#800000]/30'
+                            : monochrome
                             ? 'bg-white text-black hover:bg-neutral-200 hover:scale-[1.02]'
                             : 'bg-red-600 text-white hover:bg-red-700 hover:scale-105 shadow-xl shadow-red-900/20'
+                        : prgTheme
+                        ? 'bg-[#162447]/60 border border-[#ceb888]/15 text-slate-400 cursor-not-allowed'
                         : 'bg-neutral-900 border border-neutral-800 text-gray-500 cursor-not-allowed'
                         }`}
                 >

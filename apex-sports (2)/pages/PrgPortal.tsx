@@ -411,14 +411,17 @@ const PrgPortal: React.FC = () => {
       <ApexLogo className={`${sizeClass} text-white`} />
     );
 
+  const prgPageBg =
+    'bg-gradient-to-br from-[#0e1a36] via-[#142347] to-[#1e1020] text-white';
+
   // --- STATE 1: Initializing ---
   if (authLoading || (session && profileLoading)) {
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4">
+      <div className={`min-h-screen ${prgPageBg} flex flex-col items-center justify-center px-4`}>
         <div className="flex flex-col items-center gap-4">
           {renderBrandMark('w-12 h-12')}
-          <div className="w-6 h-6 border-2 border-neutral-800 border-t-white rounded-full animate-spin" />
-          <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-neutral-500">
+          <div className="w-6 h-6 border-2 border-[#ceb888]/30 border-t-[#ceb888] rounded-full animate-spin" />
+          <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-[#ceb888]">
             PRG HP Camp Portal
           </p>
         </div>
@@ -429,38 +432,38 @@ const PrgPortal: React.FC = () => {
   // --- STATE 2: Unauthenticated (Sign In / Sign Up) ---
   if (!session) {
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden">
-        {/* Subtle monochrome ambient lighting */}
+      <div className={`min-h-screen ${prgPageBg} flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden`}>
+        {/* PRG Maroon & Gold Ambient Lighting */}
         <div
-          className="pointer-events-none absolute inset-0 opacity-20"
+          className="pointer-events-none absolute inset-0"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 50% 0%, rgba(255,255,255,0.14) 0%, transparent 55%)',
+              'radial-gradient(circle at 85% 10%, rgba(128, 0, 0, 0.34) 0%, transparent 45%), radial-gradient(circle at 15% 85%, rgba(206, 184, 136, 0.16) 0%, transparent 45%)',
           }}
         />
 
         <div className="w-full max-w-md relative z-10">
           {/* Header */}
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-neutral-950 border border-neutral-800 mb-5">
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#162447]/90 border border-[#ceb888]/35 mb-5 shadow-lg shadow-black/30">
               {renderBrandMark('w-10 h-10')}
             </div>
-            <p className="text-[11px] font-mono uppercase tracking-[0.28em] text-neutral-400 mb-2">
-              Apex Sports
+            <p className="text-[11px] font-mono uppercase tracking-[0.28em] text-[#ceb888] mb-2">
+              Apex Sports &middot; Paul Roos Gymnasium
             </p>
             <h1 className="text-3xl font-black tracking-tight text-white">
               PRG HP Camp Portal
             </h1>
-            <p className="text-sm text-neutral-400 mt-2">
+            <p className="text-sm text-slate-300 mt-2">
               Sign in to access your athlete profile and SPAT assessments.
             </p>
           </div>
 
           {/* Auth Card */}
-          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+          <div className="bg-[#162447]/90 backdrop-blur-md border border-[#ceb888]/25 rounded-3xl p-6 sm:p-8 shadow-2xl">
             {!isSupabaseConfigured && (
-              <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 flex items-start gap-3 text-xs text-neutral-300">
-                <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+              <div className="mb-5 p-3.5 rounded-xl bg-[#2a121b] border border-[#800000] flex items-start gap-3 text-xs text-slate-200">
+                <AlertCircle className="w-4 h-4 text-[#ceb888] shrink-0 mt-0.5" />
                 <span>
                   {supabaseConfigError || (
                     <>
@@ -474,16 +477,16 @@ const PrgPortal: React.FC = () => {
             )}
 
             {authError && (
-              <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-white/25 flex items-start gap-3">
-                <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
-                <p className="text-xs text-neutral-200 leading-relaxed">{authError}</p>
+              <div className="mb-5 p-3.5 rounded-xl bg-[#2a121b] border border-[#800000] flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-[#ceb888] shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-100 leading-relaxed">{authError}</p>
               </div>
             )}
 
             {authNotice && (
-              <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-white/30 flex items-start gap-3">
-                <CheckCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
-                <p className="text-xs text-neutral-200 leading-relaxed">{authNotice}</p>
+              <div className="mb-5 p-3.5 rounded-xl bg-[#0e1935] border border-[#ceb888]/40 flex items-start gap-3">
+                <CheckCircle className="w-4 h-4 text-[#ceb888] shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-100 leading-relaxed">{authNotice}</p>
               </div>
             )}
 
@@ -492,10 +495,10 @@ const PrgPortal: React.FC = () => {
               type="button"
               onClick={handleGoogleSignIn}
               disabled={authBusy}
-              className="w-full py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm flex items-center justify-center gap-3 hover:bg-neutral-200 active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-3.5 px-4 rounded-xl bg-white text-[#0d1730] font-bold text-sm flex items-center justify-center gap-3 hover:bg-[#f5efe0] active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
             >
               {authBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin text-black" />
+                <Loader2 className="w-4 h-4 animate-spin text-[#0d1730]" />
               ) : (
                 <GoogleMark />
               )}
@@ -505,17 +508,17 @@ const PrgPortal: React.FC = () => {
             {/* Divider */}
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-neutral-800" />
+                <div className="w-full border-t border-[#ceb888]/20" />
               </div>
               <div className="relative flex justify-center">
-                <span className="bg-neutral-950 px-3 text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+                <span className="bg-[#162447] px-3 text-[11px] font-mono uppercase tracking-widest text-[#ceb888]/80">
                   or with email
                 </span>
               </div>
             </div>
 
             {/* Sign In / Create Account Switch */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black border border-neutral-800 mb-5">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0e1935] border border-[#ceb888]/20 mb-5">
               <button
                 type="button"
                 onClick={() => {
@@ -525,8 +528,8 @@ const PrgPortal: React.FC = () => {
                 }}
                 className={`py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
                   authMode === 'signin'
-                    ? 'bg-white text-black'
-                    : 'text-neutral-400 hover:text-white'
+                    ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/30'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Sign In
@@ -540,8 +543,8 @@ const PrgPortal: React.FC = () => {
                 }}
                 className={`py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
                   authMode === 'signup'
-                    ? 'bg-white text-black'
-                    : 'text-neutral-400 hover:text-white'
+                    ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/30'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Create Account
@@ -553,12 +556,12 @@ const PrgPortal: React.FC = () => {
               <div>
                 <label
                   htmlFor="prg-email"
-                  className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                  className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                 >
                   Email
                 </label>
-                <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
-                  <Mail className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                <div className="relative flex items-center bg-[#0e1935] border border-[#ceb888]/25 rounded-xl focus-within:border-[#ceb888] transition-colors">
+                  <Mail className="w-4 h-4 text-[#ceb888]/70 ml-3.5 shrink-0" />
                   <input
                     id="prg-email"
                     type="email"
@@ -567,7 +570,7 @@ const PrgPortal: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="athlete@example.com"
-                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none"
+                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none"
                   />
                 </div>
               </div>
@@ -575,12 +578,12 @@ const PrgPortal: React.FC = () => {
               <div>
                 <label
                   htmlFor="prg-password"
-                  className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                  className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                 >
                   Password
                 </label>
-                <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
-                  <Lock className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                <div className="relative flex items-center bg-[#0e1935] border border-[#ceb888]/25 rounded-xl focus-within:border-[#ceb888] transition-colors">
+                  <Lock className="w-4 h-4 text-[#ceb888]/70 ml-3.5 shrink-0" />
                   <input
                     id="prg-password"
                     type={showPassword ? 'text' : 'password'}
@@ -590,13 +593,13 @@ const PrgPortal: React.FC = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={authMode === 'signup' ? 'Min. 6 characters' : 'Enter password'}
-                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none"
+                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="pr-3.5 text-neutral-500 hover:text-white transition-colors"
+                    className="pr-3.5 text-slate-400 hover:text-[#ceb888] transition-colors"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -606,7 +609,7 @@ const PrgPortal: React.FC = () => {
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full py-3.5 px-4 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-neutral-800 hover:border-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full py-3.5 px-4 rounded-xl bg-[#800000] border border-[#ceb888]/40 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#9b1c1c] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-[#800000]/25"
               >
                 {authBusy ? (
                   <>
@@ -616,14 +619,14 @@ const PrgPortal: React.FC = () => {
                 ) : (
                   <>
                     <span>{authMode === 'signin' ? 'Sign In with Email' : 'Create Account'}</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4 text-[#ceb888]" />
                   </>
                 )}
               </button>
             </form>
           </div>
 
-          <p className="text-center text-[11px] font-mono uppercase tracking-widest text-neutral-600 mt-6">
+          <p className="text-center text-[11px] font-mono uppercase tracking-widest text-[#ceb888]/60 mt-6">
             Apex Sports &middot; PRG HP Camp
           </p>
         </div>
@@ -634,16 +637,23 @@ const PrgPortal: React.FC = () => {
   // --- STATE 3: First-Time Onboarding (Signed in, no row in public.profiles yet) ---
   if (!profile) {
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 py-10">
-        <div className="w-full max-w-md">
+      <div className={`min-h-screen ${prgPageBg} flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden`}>
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 85% 10%, rgba(128, 0, 0, 0.3) 0%, transparent 45%), radial-gradient(circle at 15% 85%, rgba(206, 184, 136, 0.14) 0%, transparent 45%)',
+          }}
+        />
+        <div className="w-full max-w-md relative z-10">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               {renderBrandMark('w-9 h-9')}
               <div>
-                <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-neutral-500">
+                <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-[#ceb888]">
                   PRG HP Camp Portal
                 </p>
-                <p className="text-xs text-neutral-300 truncate max-w-[200px]">
+                <p className="text-xs text-slate-300 truncate max-w-[200px]">
                   {session.user.email}
                 </p>
               </div>
@@ -651,31 +661,31 @@ const PrgPortal: React.FC = () => {
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-800 text-xs text-neutral-400 hover:text-white hover:border-neutral-600 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162447] border border-[#ceb888]/25 text-xs text-slate-200 hover:text-white hover:border-[#ceb888] transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sign Out
             </button>
           </div>
 
-          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+          <div className="bg-[#162447]/90 backdrop-blur-md border border-[#ceb888]/25 rounded-3xl p-6 sm:p-8 shadow-2xl">
             <div className="mb-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black border border-neutral-800 text-[10px] font-mono uppercase tracking-widest text-neutral-300 mb-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0e1935] border border-[#ceb888]/30 text-[10px] font-mono uppercase tracking-widest text-[#ceb888] mb-3">
                 <UserIcon className="w-3 h-3" />
                 Athlete Setup
               </div>
               <h1 className="text-2xl font-black tracking-tight text-white">
                 Complete Your Profile
               </h1>
-              <p className="text-sm text-neutral-400 mt-1">
+              <p className="text-sm text-slate-300 mt-1">
                 Enter your details to join the camp cohort and begin your SPAT assessment.
               </p>
             </div>
 
             {onboardingError && (
-              <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-white/25 flex items-start gap-3">
-                <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
-                <p className="text-xs text-neutral-200 leading-relaxed">{onboardingError}</p>
+              <div className="mb-5 p-3.5 rounded-xl bg-[#2a121b] border border-[#800000] flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-[#ceb888] shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-100 leading-relaxed">{onboardingError}</p>
               </div>
             )}
 
@@ -684,7 +694,7 @@ const PrgPortal: React.FC = () => {
                 <div>
                   <label
                     htmlFor="prg-first-name"
-                    className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                    className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                   >
                     First Name
                   </label>
@@ -695,13 +705,13 @@ const PrgPortal: React.FC = () => {
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="First name"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="prg-last-name"
-                    className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                    className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                   >
                     Last Name
                   </label>
@@ -712,7 +722,7 @@ const PrgPortal: React.FC = () => {
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Last name"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
                   />
                 </div>
               </div>
@@ -721,7 +731,7 @@ const PrgPortal: React.FC = () => {
                 <div>
                   <label
                     htmlFor="prg-age"
-                    className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                    className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                   >
                     Age
                   </label>
@@ -735,13 +745,13 @@ const PrgPortal: React.FC = () => {
                     value={age}
                     onChange={(e) => setAge(e.target.value)}
                     placeholder="17"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="prg-position"
-                    className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                    className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                   >
                     Position
                   </label>
@@ -752,7 +762,7 @@ const PrgPortal: React.FC = () => {
                     value={position}
                     onChange={(e) => setPosition(e.target.value)}
                     placeholder="e.g. Fly-half, Striker, Goalkeeper"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
                   />
                 </div>
               </div>
@@ -760,12 +770,12 @@ const PrgPortal: React.FC = () => {
               <div>
                 <label
                   htmlFor="prg-invite-code"
-                  className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                  className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                 >
                   Invite Code
                 </label>
-                <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
-                  <ShieldCheck className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                <div className="relative flex items-center bg-[#0e1935] border border-[#ceb888]/25 rounded-xl focus-within:border-[#ceb888] transition-colors">
+                  <ShieldCheck className="w-4 h-4 text-[#ceb888] ml-3.5 shrink-0" />
                   <input
                     id="prg-invite-code"
                     type="text"
@@ -773,7 +783,7 @@ const PrgPortal: React.FC = () => {
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
                     placeholder={DEFAULT_INVITE_CODE}
-                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-neutral-600 outline-none"
+                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-slate-400/60 outline-none"
                   />
                 </div>
               </div>
@@ -781,7 +791,7 @@ const PrgPortal: React.FC = () => {
               <button
                 type="submit"
                 disabled={onboardingBusy}
-                className="w-full mt-2 py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-neutral-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full mt-2 py-3.5 px-4 rounded-xl bg-[#800000] border border-[#ceb888]/45 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#9b1c1c] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-[#800000]/25"
               >
                 {onboardingBusy ? (
                   <>
@@ -791,7 +801,7 @@ const PrgPortal: React.FC = () => {
                 ) : (
                   <>
                     <span>Continue to SPAT Assessment</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4 text-[#ceb888]" />
                   </>
                 )}
               </button>
@@ -809,9 +819,9 @@ const PrgPortal: React.FC = () => {
     'Athlete';
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col">
-      {/* Sticky Monochrome Top Bar */}
-      <header className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-neutral-800">
+    <div className={`min-h-screen ${prgPageBg} flex flex-col relative`}>
+      {/* Sticky PRG Navy / Maroon / Gold Top Bar */}
+      <header className="sticky top-0 z-30 bg-[#0f1b38]/95 backdrop-blur-md border-b border-[#ceb888]/25">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {renderBrandMark('w-9 h-9 shrink-0')}
@@ -821,12 +831,12 @@ const PrgPortal: React.FC = () => {
                   PRG HP Camp Portal
                 </h1>
                 {profile.cohort_code && (
-                  <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-[10px] font-mono uppercase tracking-wider text-neutral-300">
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#800000]/80 border border-[#ceb888]/40 text-[10px] font-mono uppercase tracking-wider text-[#ceb888]">
                     {profile.cohort_code}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-neutral-400 truncate">
+              <p className="text-xs text-slate-300 truncate">
                 {fullName}
                 {profile.position ? ` · ${profile.position}` : ''}
               </p>
@@ -837,7 +847,7 @@ const PrgPortal: React.FC = () => {
             <button
               type="button"
               onClick={handleOpenPrgApexPortal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-neutral-200 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ceb888] text-[#0d1730] text-xs font-bold hover:bg-[#decba0] transition-colors shadow-sm"
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
               <span>Apex Portal</span>
@@ -845,7 +855,7 @@ const PrgPortal: React.FC = () => {
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#162447] border border-[#ceb888]/25 text-xs font-semibold text-slate-200 hover:text-white hover:border-[#ceb888] transition-colors shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -854,15 +864,15 @@ const PrgPortal: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 border-t border-neutral-900">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 border-t border-[#ceb888]/15">
           <div className="flex gap-2 py-2.5">
             <button
               type="button"
               onClick={() => setActiveTab('spat')}
               className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
                 activeTab === 'spat'
-                  ? 'bg-white text-black'
-                  : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
+                  ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
+                  : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white hover:border-[#ceb888]/40'
               }`}
             >
               <Activity className="w-4 h-4" />
@@ -873,8 +883,8 @@ const PrgPortal: React.FC = () => {
               onClick={() => setActiveTab('history')}
               className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
                 activeTab === 'history'
-                  ? 'bg-white text-black'
-                  : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
+                  ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
+                  : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white hover:border-[#ceb888]/40'
               }`}
             >
               <History className="w-4 h-4" />
@@ -882,8 +892,8 @@ const PrgPortal: React.FC = () => {
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
                   activeTab === 'history'
-                    ? 'bg-black text-white'
-                    : 'bg-neutral-900 text-neutral-300'
+                    ? 'bg-[#ceb888] text-[#0d1730] font-bold'
+                    : 'bg-[#0e1935] text-[#ceb888]'
                 }`}
               >
                 {assessments.length}
@@ -900,7 +910,7 @@ const PrgPortal: React.FC = () => {
             athleteName={fullName}
             tier={profile.access_tier || 'pilot'}
             athleteId={session.user.id}
-            monochrome
+            prgTheme
             onSaved={handleAssessmentSaved}
             onViewHistory={() => {
               setActiveTab('history');
@@ -910,7 +920,7 @@ const PrgPortal: React.FC = () => {
         ) : (
           <div className="space-y-6">
             <div>
-              <p className="text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+              <p className="text-[11px] font-mono uppercase tracking-widest text-[#ceb888]">
                 Mental Performance Archive
               </p>
               <h2 className="text-2xl sm:text-3xl font-black text-white mt-1">
@@ -925,7 +935,7 @@ const PrgPortal: React.FC = () => {
               assessments={assessments}
               loading={historyLoading}
               error={historyError}
-              monochrome
+              prgTheme
               onStartNew={() => {
                 setActiveTab('spat');
                 window.scrollTo({ top: 0, behavior: 'smooth' });

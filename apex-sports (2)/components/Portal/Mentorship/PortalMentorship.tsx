@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Brain, Target, Compass, BookOpen, Calendar, Activity } from 'lucide-react';
 import SpatQuestionnaire from '../../Mentorship/SpatQuestionnaire';
 import SpatHistory from '../../Mentorship/SpatHistory';
@@ -6,14 +6,27 @@ import RoutineEditor from '../../Mentorship/RoutineEditor';
 import ResourceLibrary from '../../Mentorship/ResourceLibrary';
 import GoalSetting from '../../GoalSetting';
 
+export type MentorshipTab = 'overview' | 'goals' | 'assessment' | 'routines' | 'library';
+
 interface PortalMentorshipProps {
     athleteName: string;
     tier: string;
+    initialTab?: MentorshipTab;
+    prgTheme?: boolean;
 }
 
-const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }) => {
-    const [activeTab, setActiveTab] = useState<'overview' | 'goals' | 'assessment' | 'routines' | 'library'>('overview');
+const PortalMentorship: React.FC<PortalMentorshipProps> = ({
+    athleteName,
+    tier,
+    initialTab = 'overview',
+    prgTheme = false,
+}) => {
+    const [activeTab, setActiveTab] = useState<MentorshipTab>(initialTab);
     const [spatHistoryRefreshKey, setSpatHistoryRefreshKey] = useState(0);
+
+    useEffect(() => {
+        setActiveTab(initialTab);
+    }, [initialTab]);
 
     const tabs = [
         { id: 'overview', label: 'Overview', icon: Compass },
@@ -33,18 +46,20 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
             </div>
 
             {/* Tab Navigation */}
-            <div className="border-b border-neutral-800">
+            <div className={prgTheme ? 'border-b border-[#ceb888]/20' : 'border-b border-neutral-800'}>
                 <div className="flex gap-8 overflow-x-auto">
                     {tabs.map((tab) => (
                         <button
                             key={tab.id}
-                            onClick={() => setActiveTab(tab.id as any)}
+                            onClick={() => setActiveTab(tab.id as MentorshipTab)}
                             className={`group flex items-center gap-2 py-4 border-b-2 transition-all ${activeTab === tab.id
-                                ? 'border-red-600 text-white'
-                                : 'border-transparent text-gray-500 hover:text-white'
+                                ? prgTheme
+                                    ? 'border-[#ceb888] text-white'
+                                    : 'border-red-600 text-white'
+                                : 'border-transparent text-slate-400 hover:text-white'
                                 }`}
                         >
-                            <tab.icon className={`w-5 h-5 ${activeTab === tab.id ? 'text-red-500' : 'text-gray-500 group-hover:text-white'}`} />
+                            <tab.icon className={`w-5 h-5 ${activeTab === tab.id ? (prgTheme ? 'text-[#ceb888]' : 'text-red-500') : 'text-slate-400 group-hover:text-white'}`} />
                             <span className="font-bold uppercase tracking-widest text-sm whitespace-nowrap">{tab.label}</span>
                         </button>
                     ))}
@@ -57,32 +72,32 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
                 {activeTab === 'overview' && (
                     <div className="animate-fade-in space-y-8">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div className="bg-neutral-900/40 border border-neutral-800 p-8 rounded-3xl">
+                            <div className={`p-8 rounded-3xl border ${prgTheme ? 'bg-[#162447]/85 border-[#ceb888]/25' : 'bg-neutral-900/40 border-neutral-800'}`}>
                                 <h3 className="text-xl font-bold text-white mb-4">Welcome to Your Mental Gym</h3>
-                                <p className="text-gray-400 leading-relaxed mb-6">
-                                    Just as you train your body in the gym, you must train your mind for competition.
+                                <p className="text-slate-300 leading-relaxed mb-6">
+                                    Train your mind with the same discipline you bring to match preparation.
                                     This portal provides you with the tools to assess your psychological skills,
                                     build elite habits, and access our library of mental performance resources.
                                 </p>
                                 <div className="flex items-center gap-4">
-                                    <div className="bg-neutral-800 p-3 rounded-lg">
-                                        <Target className="w-6 h-6 text-red-500" />
+                                    <div className={`p-3 rounded-lg ${prgTheme ? 'bg-[#800000]/80 border border-[#ceb888]/30' : 'bg-neutral-800'}`}>
+                                        <Target className={`w-6 h-6 ${prgTheme ? 'text-[#ceb888]' : 'text-red-500'}`} />
                                     </div>
                                     <div>
                                         <h4 className="text-white font-bold">Goal Setting</h4>
-                                        <p className="text-xs text-gray-500">Locke & Latham Framework</p>
+                                        <p className="text-xs text-slate-400">Locke & Latham Framework</p>
                                     </div>
                                 </div>
                             </div>
-                            <div className="bg-neutral-900/40 border border-neutral-800 p-8 rounded-3xl flex flex-col justify-center items-center text-center">
-                                <Activity className="w-12 h-12 text-blue-500 mb-4" />
+                            <div className={`p-8 rounded-3xl border flex flex-col justify-center items-center text-center ${prgTheme ? 'bg-[#162447]/85 border-[#ceb888]/25' : 'bg-neutral-900/40 border-neutral-800'}`}>
+                                <Activity className={`w-12 h-12 mb-4 ${prgTheme ? 'text-[#ceb888]' : 'text-blue-500'}`} />
                                 <h3 className="text-xl font-bold text-white mb-2">SPAT Assessment</h3>
-                                <p className="text-gray-400 text-sm mb-6">
-                                    Take the "Sport Psychology Assessment Tool" to identify your mental strengths and weaknesses.
+                                <p className="text-slate-300 text-sm mb-6">
+                                    Take the "Sport Psychology Assessment Tool" to identify your mental strengths and growth areas.
                                 </p>
                                 <button
                                     onClick={() => setActiveTab('assessment')}
-                                    className="px-6 py-2 bg-white text-black font-bold rounded-full hover:bg-gray-200 transition-colors"
+                                    className={`px-6 py-2.5 font-bold rounded-full transition-colors ${prgTheme ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/40 hover:bg-[#9b1c1c]' : 'bg-white text-black hover:bg-gray-200'}`}
                                 >
                                     Start Assessment
                                 </button>
@@ -92,6 +107,7 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
                             key={spatHistoryRefreshKey}
                             athleteName={athleteName}
                             tier={tier}
+                            prgTheme={prgTheme}
                             onStartNew={() => setActiveTab('assessment')}
                         />
                     </div>
@@ -109,6 +125,7 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
                         <SpatQuestionnaire
                             athleteName={athleteName}
                             tier={tier}
+                            prgTheme={prgTheme}
                             onSaved={() => setSpatHistoryRefreshKey((k) => k + 1)}
                             onViewHistory={() => setActiveTab('overview')}
                         />
@@ -116,6 +133,7 @@ const PortalMentorship: React.FC<PortalMentorshipProps> = ({ athleteName, tier }
                             key={spatHistoryRefreshKey}
                             athleteName={athleteName}
                             tier={tier}
+                            prgTheme={prgTheme}
                         />
                     </div>
                 )}

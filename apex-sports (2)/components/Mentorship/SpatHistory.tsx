@@ -51,6 +51,7 @@ interface SpatHistoryProps {
   loading?: boolean;
   error?: string | null;
   monochrome?: boolean;
+  prgTheme?: boolean;
   onStartNew?: () => void;
   onRefresh?: () => void;
 }
@@ -89,6 +90,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
   loading: externalLoading,
   error: externalError,
   monochrome = false,
+  prgTheme = false,
   onStartNew,
   onRefresh,
 }) => {
@@ -273,49 +275,56 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
     fullMark: 48,
   }));
 
-  const accentStroke = monochrome ? '#ffffff' : '#ef4444';
-  const accentFill = monochrome ? '#ffffff' : '#ef4444';
+  const accentStroke = prgTheme ? '#ceb888' : monochrome ? '#ffffff' : '#ef4444';
+  const accentFill = prgTheme ? '#800000' : monochrome ? '#ffffff' : '#ef4444';
+  const cardSurface = prgTheme
+    ? 'bg-[#162447]/85 border-[#ceb888]/25'
+    : 'bg-neutral-950 border-neutral-800';
+  const innerSurface = prgTheme
+    ? 'bg-[#0e1935] border-[#ceb888]/20'
+    : 'bg-black border-neutral-800';
+  const labelAccent = prgTheme ? 'text-[#ceb888]' : 'text-neutral-500';
 
   return (
     <div className="space-y-6">
       {/* Summary Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 sm:p-5">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+        <div className={`${cardSurface} border rounded-2xl p-4 sm:p-5`}>
+          <p className={`text-[10px] font-mono uppercase tracking-widest ${labelAccent}`}>
             Completed
           </p>
           <p className="text-2xl sm:text-3xl font-black text-white mt-1">
             {assessments.length}
           </p>
         </div>
-        <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 sm:p-5">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+        <div className={`${cardSurface} border rounded-2xl p-4 sm:p-5`}>
+          <p className={`text-[10px] font-mono uppercase tracking-widest ${labelAccent}`}>
             Latest Total
           </p>
           <p className="text-2xl sm:text-3xl font-black text-white mt-1">
             {latest?.total_score ?? 0}
-            <span className="text-xs font-medium text-neutral-500 ml-1">/ 240</span>
+            <span className="text-xs font-medium text-slate-400 ml-1">/ 240</span>
           </p>
         </div>
-        <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 sm:p-5">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+        <div className={`${cardSurface} border rounded-2xl p-4 sm:p-5`}>
+          <p className={`text-[10px] font-mono uppercase tracking-widest ${labelAccent}`}>
             Personal Best
           </p>
           <p className="text-2xl sm:text-3xl font-black text-white mt-1">
             {bestScore}
-            <span className="text-xs font-medium text-neutral-500 ml-1">/ 240</span>
+            <span className="text-xs font-medium text-slate-400 ml-1">/ 240</span>
           </p>
         </div>
-        <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 sm:p-5">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+        <div className={`${cardSurface} border rounded-2xl p-4 sm:p-5`}>
+          <p className={`text-[10px] font-mono uppercase tracking-widest ${labelAccent}`}>
             Last Change
           </p>
           <p className="text-2xl sm:text-3xl font-black text-white mt-1 flex items-center gap-1">
             {scoreDelta === null ? (
-              <span className="text-neutral-500 text-lg">Baseline</span>
+              <span className="text-slate-400 text-lg">Baseline</span>
             ) : (
               <>
-                <TrendingUp className="w-4 h-4 text-neutral-400" />
+                <TrendingUp className={`w-4 h-4 ${prgTheme ? 'text-[#ceb888]' : 'text-neutral-400'}`} />
                 {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta}
               </>
             )}
@@ -330,18 +339,22 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
           <div className="lg:col-span-7 space-y-4">
             <div
               ref={chartRef}
-              className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5 sm:p-6"
+              className={`${cardSurface} border rounded-2xl p-5 sm:p-6`}
             >
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div>
-                  <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                  <p className={`text-[10px] font-mono uppercase tracking-widest ${labelAccent}`}>
                     Selected Profile
                   </p>
                   <h3 className="text-lg sm:text-xl font-black text-white">
                     {formatDateTime(getAssessmentTimestamp(selected))}
                   </h3>
                 </div>
-                <div className="px-3.5 py-1.5 rounded-full bg-white text-black font-black text-sm">
+                <div className={`px-3.5 py-1.5 rounded-full font-black text-sm ${
+                  prgTheme
+                    ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/40'
+                    : 'bg-white text-black'
+                }`}>
                   {selected.total_score} / 240
                 </div>
               </div>
@@ -349,10 +362,10 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
               <div className="h-[290px] sm:h-[340px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <RadarChart cx="50%" cy="50%" outerRadius="74%" data={radarData}>
-                    <PolarGrid stroke="#262626" />
+                    <PolarGrid stroke={prgTheme ? '#2c4070' : '#262626'} />
                     <PolarAngleAxis
                       dataKey="subject"
-                      tick={{ fill: '#e5e5e5', fontSize: 11, fontWeight: 700 }}
+                      tick={{ fill: prgTheme ? '#f1e5c8' : '#e5e5e5', fontSize: 11, fontWeight: 700 }}
                     />
                     <PolarRadiusAxis angle={30} domain={[0, 48]} tick={false} axisLine={false} />
                     <Radar
@@ -361,7 +374,7 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                       stroke={accentStroke}
                       strokeWidth={2.5}
                       fill={accentFill}
-                      fillOpacity={monochrome ? 0.2 : 0.35}
+                      fillOpacity={prgTheme ? 0.48 : monochrome ? 0.2 : 0.35}
                     />
                   </RadarChart>
                 </ResponsiveContainer>
@@ -373,13 +386,13 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                   return (
                     <div
                       key={key}
-                      className="p-3 rounded-xl bg-black border border-neutral-800 text-center"
+                      className={`p-3 rounded-xl border text-center ${innerSurface}`}
                     >
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 truncate">
+                      <div className={`text-[10px] font-mono uppercase tracking-wider truncate ${labelAccent}`}>
                         {key}
                       </div>
                       <div className="text-xl font-black text-white mt-0.5">{val}</div>
-                      <div className="text-[10px] text-neutral-500">/ 48</div>
+                      <div className="text-[10px] text-slate-400">/ 48</div>
                     </div>
                   );
                 })}
@@ -391,7 +404,11 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveDiagramPng}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white text-black text-xs font-bold uppercase tracking-wider hover:bg-neutral-200 transition-colors"
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider transition-colors ${
+                    prgTheme
+                      ? 'bg-[#ceb888] text-[#0d1730] hover:bg-[#decba0]'
+                      : 'bg-white text-black hover:bg-neutral-200'
+                  }`}
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
                   Save Diagram PNG
@@ -399,7 +416,11 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadPDF}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-neutral-900 border border-neutral-800 text-white text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors"
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider transition-colors ${
+                    prgTheme
+                      ? 'bg-[#162447] border border-[#ceb888]/30 text-white hover:bg-[#1e3160]'
+                      : 'bg-neutral-900 border border-neutral-800 text-white hover:bg-neutral-800'
+                  }`}
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download PDF
@@ -409,7 +430,11 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                 <button
                   type="button"
                   onClick={onStartNew}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-neutral-900 border border-neutral-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors"
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider transition-colors ${
+                    prgTheme
+                      ? 'bg-[#800000] border border-[#ceb888]/40 text-white hover:bg-[#9b1c1c]'
+                      : 'bg-neutral-900 border border-neutral-700 text-white hover:bg-neutral-800'
+                  }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
                   New SPAT Assessment
@@ -420,13 +445,13 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
         )}
 
         {/* Saved Attempts List */}
-        <div className="lg:col-span-5 bg-neutral-950 border border-neutral-800 rounded-2xl p-5 flex flex-col">
+        <div className={`lg:col-span-5 ${cardSurface} border rounded-2xl p-5 flex flex-col`}>
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-sm font-bold uppercase tracking-widest text-white">
                 Saved History
               </h3>
-              <p className="text-xs text-neutral-500 mt-0.5">
+              <p className="text-xs text-slate-400 mt-0.5">
                 Synced across all devices
               </p>
             </div>
@@ -434,7 +459,11 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
               type="button"
               onClick={fetchHistory}
               title="Refresh history"
-              className="p-2 rounded-lg border border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700 transition-colors"
+              className={`p-2 rounded-lg border transition-colors ${
+                prgTheme
+                  ? 'border-[#ceb888]/25 text-[#ceb888] hover:bg-[#1e3160]'
+                  : 'border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700'
+              }`}
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -450,7 +479,11 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                   onClick={() => setSelectedId(item.id)}
                   className={`w-full text-left p-4 rounded-xl border transition-all ${
                     isSelected
-                      ? 'bg-white text-black border-white'
+                      ? prgTheme
+                        ? 'bg-[#800000] text-white border-[#ceb888]'
+                        : 'bg-white text-black border-white'
+                      : prgTheme
+                      ? 'bg-[#0e1935] border-[#ceb888]/20 text-white hover:border-[#ceb888]/50'
                       : 'bg-black border-neutral-800 text-white hover:border-neutral-600'
                   }`}
                 >
@@ -458,7 +491,9 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                     <div className="flex items-center gap-2 min-w-0">
                       <Calendar
                         className={`w-4 h-4 shrink-0 ${
-                          isSelected ? 'text-black' : 'text-neutral-500'
+                          isSelected
+                            ? prgTheme ? 'text-[#ceb888]' : 'text-black'
+                            : prgTheme ? 'text-[#ceb888]/70' : 'text-neutral-500'
                         }`}
                       />
                       <span className="text-xs font-bold truncate">
@@ -468,7 +503,11 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                         <span
                           className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded ${
                             isSelected
-                              ? 'bg-black text-white'
+                              ? prgTheme
+                                ? 'bg-[#ceb888] text-[#0d1730] font-bold'
+                                : 'bg-black text-white'
+                              : prgTheme
+                              ? 'bg-[#162447] text-[#ceb888] border border-[#ceb888]/30'
                               : 'bg-neutral-900 text-neutral-300 border border-neutral-700'
                           }`}
                         >
@@ -480,14 +519,18 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                       <span className="text-base font-black">{item.total_score}</span>
                       <span
                         className={`text-[10px] ${
-                          isSelected ? 'text-neutral-700' : 'text-neutral-500'
+                          isSelected
+                            ? prgTheme ? 'text-[#ceb888]' : 'text-neutral-700'
+                            : 'text-slate-400'
                         }`}
                       >
                         /240
                       </span>
                       <ChevronRight
                         className={`w-4 h-4 ${
-                          isSelected ? 'text-black' : 'text-neutral-600'
+                          isSelected
+                            ? prgTheme ? 'text-[#ceb888]' : 'text-black'
+                            : 'text-slate-500'
                         }`}
                       />
                     </div>
@@ -499,11 +542,15 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
                         key={k}
                         className={`text-center py-1 rounded-md text-[10px] font-mono ${
                           isSelected
-                            ? 'bg-black/10 text-black'
+                            ? prgTheme
+                              ? 'bg-black/25 text-white'
+                              : 'bg-black/10 text-black'
+                            : prgTheme
+                            ? 'bg-[#162447] text-slate-200'
                             : 'bg-neutral-900 text-neutral-400'
                         }`}
                       >
-                        <div className="opacity-70">{k}</div>
+                        <div className="opacity-75">{k}</div>
                         <div className="font-bold">
                           {item.subscale_scores?.[k] ?? 0}
                         </div>

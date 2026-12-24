@@ -102,7 +102,7 @@ const getReadinessColor = (recent: number, max: number) => {
 
 import Loading from '../../components/Loading';
 import GoalSetting from '../../components/GoalSetting';
-import PortalMentorship from '../../components/Portal/Mentorship/PortalMentorship';
+import PortalMentorship, { MentorshipTab } from '../../components/Portal/Mentorship/PortalMentorship';
 import { TacticalWhiteboard } from '../../components/Tactical/TacticalWhiteboard';
 
 // --- Helper Colors ---
@@ -112,12 +112,12 @@ const getThemeColors = (membershipType?: string, productTier?: string, pkg?: str
 
     if (membershipType === 'PRG' && !isApex) {
         return {
-            primary: '#800000', // Maroon
-            secondary: '#ceb888', // Gold (Metallic) instead of pure Navy for secondary text? Or sticking to Gold.
-            accent: '#000080', // Navy
+            primary: '#800000', // PRG Maroon
+            secondary: '#ceb888', // PRG Metallic Gold
+            accent: '#162447', // Lighter PRG Navy
             text: '#ffffff',
-            bg: 'bg-[#000020]', // Deep Navy Black
-            cardBg: 'bg-[#0a0a2a]' // Navy Tinted Card
+            bg: 'bg-gradient-to-br from-[#0e1a36] via-[#142347] to-[#1e1020]',
+            cardBg: 'bg-[#162447]/90'
         };
     }
     return {
@@ -133,15 +133,15 @@ const getThemeColors = (membershipType?: string, productTier?: string, pkg?: str
 const WrappedNavItem = ({ active, onClick, icon: Icon, label, theme }: any) => {
     const isPrg = theme.primary === '#800000';
     const activeClass = isPrg
-        ? 'font-bold shadow-lg'
+        ? 'font-bold shadow-lg border border-[#ceb888]/40'
         : 'bg-white text-black font-bold';
 
-    const activeStyle = isPrg && active ? { backgroundColor: theme.accent, color: theme.secondary } : {};
+    const activeStyle = isPrg && active ? { backgroundColor: '#800000', color: '#ceb888' } : {};
 
     return (
         <button
             onClick={onClick}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${active ? activeClass : 'text-gray-400 hover:bg-neutral-800 hover:text-white'}`}
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${active ? activeClass : isPrg ? 'text-slate-300 hover:bg-[#1e3160] hover:text-white' : 'text-gray-400 hover:bg-neutral-800 hover:text-white'}`}
             style={active ? activeStyle : {}}
         >
             <Icon className="w-5 h-5" />
@@ -159,6 +159,7 @@ const AthleteDashboard: React.FC = () => {
     const [theme, setTheme] = useState(getThemeColors());
 
     const [activeView, setActiveView] = useState<'home' | 'dashboard' | 'goals' | 'library' | 'reports' | 'wellness' | 'mentorship' | 'coaching' | 'pillars' | 'videolab' | 'tactical'>('home');
+    const [mentorshipInitialTab, setMentorshipInitialTab] = useState<MentorshipTab>('overview');
     const [clinicalTab, setClinicalTab] = useState<'lower' | 'upper' | 'symmetry'>('lower');
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const dashboardRef = useRef<HTMLDivElement>(null);
@@ -343,9 +344,11 @@ const AthleteDashboard: React.FC = () => {
 
     // Toggle Restricted View
     const isCampUser = tier.includes('camp'); // Legacy flag, keep for safe measure
-    const showReports = showPhysicalAdvanced; // Only advanced tiers get reports for now?
+    const isMentorshipTier = athlete.package === 'Mentorship' || athlete.productTier === 'Mentorship';
+    const isPurePrg = athlete.membershipType === 'PRG' && !isApex && !isMentorshipTier;
+    const showReports = showPhysicalAdvanced && !isPurePrg;
     const isFullAccess = isApex || isSpecific; // Restore variable for compatibility
-    const showAdvancedMetrics = isFullAccess && !isCampUser;
+    const showAdvancedMetrics = isFullAccess && !isCampUser && !isPurePrg;
 
     // Charts
     const radarData = [
@@ -611,10 +614,47 @@ const AthleteDashboard: React.FC = () => {
         );
     };
 
-    const renderHome = () => (
+    const renderHome = () => {
+        const homeCardClass = isPurePrg
+            ? 'bg-[#162447]/85 border border-[#ceb888]/25'
+            : 'bg-neutral-900/80 border border-neutral-800';
+        const pillars = [
+            {
+                icon: Brain,
+                title: 'Psychological',
+                sub: 'Focus & Resilience',
+                desc: 'Mental toughness for the game and the boardroom.'
+            },
+            {
+                icon: Target,
+                title: 'Tactical',
+                sub: 'Decision Making',
+                desc: "Strategy on the field and in life's challenges."
+            },
+            {
+                icon: Zap,
+                title: 'Physical',
+                sub: 'Energy & Vitality',
+                desc: 'Building a body that fuels your ambition.'
+            },
+            {
+                icon: Award,
+                title: 'Technical',
+                sub: 'Mastery of Craft',
+                desc: 'Perfecting the mechanics of movement and skill.'
+            },
+            {
+                icon: Users,
+                title: 'Support',
+                sub: 'The Foundation',
+                desc: 'Managing your environment, nutrition, and team.'
+            }
+        ].filter((p) => !isPurePrg || p.title !== 'Physical');
+
+        return (
         <div className="space-y-12 animate-fade-in pb-20">
             {/* Header / Instructional Video (Deion Sanders) */}
-            <div className="bg-neutral-900 border border-neutral-800 rounded-3xl overflow-hidden shadow-2xl">
+            <div className={`${isPurePrg ? 'bg-[#162447]/90 border border-[#ceb888]/25' : 'bg-neutral-900 border border-neutral-800'} rounded-3xl overflow-hidden shadow-2xl`}>
                 <div className="aspect-video w-full bg-transparent relative flex items-center justify-center group">
                     <iframe
                         className="w-full h-full object-cover"
@@ -626,20 +666,24 @@ const AthleteDashboard: React.FC = () => {
                 </div>
                 <div className="p-8 text-center bg-transparent">
                     <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">THE JOURNEY STARTS HERE</h2>
-                    <p className="text-gray-400">Raising the floor. Smashing the ceiling. Welcome to the APEX Lab.</p>
+                    <p className="text-slate-300">
+                        {isPurePrg
+                            ? 'Raising the floor. Smashing the ceiling. Welcome to the PRG High-Performance Portal.'
+                            : 'Raising the floor. Smashing the ceiling. Welcome to the APEX Lab.'}
+                    </p>
                 </div>
             </div>
 
             {/* --- NEW: EDITABLE GOALS SECTION --- */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {/* Year Goals */}
-                <div className="bg-neutral-900/80 border border-neutral-800 p-6 rounded-3xl relative group">
+                <div className={`${homeCardClass} p-6 rounded-3xl relative group`}>
                     <div className="flex justify-between items-start mb-4">
                         <div className="flex items-center gap-2">
-                            <Target className="w-5 h-5 text-red-500" />
-                            <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest">Year Goals</h3>
+                            <Target className={`w-5 h-5 ${isPurePrg ? 'text-[#ceb888]' : 'text-red-500'}`} />
+                            <h3 className={`text-sm font-bold uppercase tracking-widest ${isPurePrg ? 'text-[#ceb888]' : 'text-gray-400'}`}>Year Goals</h3>
                         </div>
-                        <button onClick={() => isEditingGoals ? handleSaveGoals() : setIsEditingGoals(true)} className="text-gray-500 hover:text-white transition-colors">
+                        <button onClick={() => isEditingGoals ? handleSaveGoals() : setIsEditingGoals(true)} className="text-slate-400 hover:text-white transition-colors">
                             {isEditingGoals ? <CheckCircle className="w-4 h-4 text-green-500" /> : <Edit3 className="w-4 h-4" />}
                         </button>
                     </div>
@@ -647,24 +691,24 @@ const AthleteDashboard: React.FC = () => {
                         <textarea
                             value={goals.year}
                             onChange={(e) => setGoals({ ...goals, year: e.target.value })}
-                            className="w-full bg-transparent/50 text-white text-lg font-bold p-3 rounded-xl border border-neutral-700 focus:border-red-500 outline-none h-32 resize-none"
+                            className="w-full bg-black/30 text-white text-lg font-bold p-3 rounded-xl border border-[#ceb888]/30 focus:border-[#ceb888] outline-none h-32 resize-none"
                             placeholder="What do you want to achieve this year?"
                         />
                     ) : (
                         <p className="text-lg font-bold text-white whitespace-pre-wrap min-h-[3rem]">
-                            {goals.year || <span className="text-gray-600 italic">Click edit to set your goals...</span>}
+                            {goals.year || <span className="text-slate-400 italic">Click edit to set your goals...</span>}
                         </p>
                     )}
                 </div>
 
                 {/* The Process */}
-                <div className="bg-neutral-900/80 border border-neutral-800 p-6 rounded-3xl relative group">
+                <div className={`${homeCardClass} p-6 rounded-3xl relative group`}>
                     <div className="flex justify-between items-start mb-4">
                         <div className="flex items-center gap-2">
-                            <Layers className="w-5 h-5 text-blue-500" />
-                            <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest">The Process</h3>
+                            <Layers className={`w-5 h-5 ${isPurePrg ? 'text-[#ceb888]' : 'text-blue-500'}`} />
+                            <h3 className={`text-sm font-bold uppercase tracking-widest ${isPurePrg ? 'text-[#ceb888]' : 'text-gray-400'}`}>The Process</h3>
                         </div>
-                        <button onClick={() => isEditingGoals ? handleSaveGoals() : setIsEditingGoals(true)} className="text-gray-500 hover:text-white transition-colors">
+                        <button onClick={() => isEditingGoals ? handleSaveGoals() : setIsEditingGoals(true)} className="text-slate-400 hover:text-white transition-colors">
                             {isEditingGoals ? <CheckCircle className="w-4 h-4 text-green-500" /> : <Edit3 className="w-4 h-4" />}
                         </button>
                     </div>
@@ -672,24 +716,24 @@ const AthleteDashboard: React.FC = () => {
                         <textarea
                             value={goals.process}
                             onChange={(e) => setGoals({ ...goals, process: e.target.value })}
-                            className="w-full bg-transparent/50 text-white text-lg font-bold p-3 rounded-xl border border-neutral-700 focus:border-blue-500 outline-none h-32 resize-none"
+                            className="w-full bg-black/30 text-white text-lg font-bold p-3 rounded-xl border border-[#ceb888]/30 focus:border-[#ceb888] outline-none h-32 resize-none"
                             placeholder="What daily habits will get you there?"
                         />
                     ) : (
                         <p className="text-lg font-bold text-white whitespace-pre-wrap min-h-[3rem]">
-                            {goals.process || <span className="text-gray-600 italic">Define your daily habits...</span>}
+                            {goals.process || <span className="text-slate-400 italic">Define your daily habits...</span>}
                         </p>
                     )}
                 </div>
 
                 {/* The Why */}
-                <div className="bg-neutral-900/80 border border-neutral-800 p-6 rounded-3xl relative group">
+                <div className={`${homeCardClass} p-6 rounded-3xl relative group`}>
                     <div className="flex justify-between items-start mb-4">
                         <div className="flex items-center gap-2">
-                            <Zap className="w-5 h-5 text-yellow-500" />
-                            <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest">Your Why</h3>
+                            <Zap className={`w-5 h-5 ${isPurePrg ? 'text-[#ceb888]' : 'text-yellow-500'}`} />
+                            <h3 className={`text-sm font-bold uppercase tracking-widest ${isPurePrg ? 'text-[#ceb888]' : 'text-gray-400'}`}>Your Why</h3>
                         </div>
-                        <button onClick={() => isEditingGoals ? handleSaveGoals() : setIsEditingGoals(true)} className="text-gray-500 hover:text-white transition-colors">
+                        <button onClick={() => isEditingGoals ? handleSaveGoals() : setIsEditingGoals(true)} className="text-slate-400 hover:text-white transition-colors">
                             {isEditingGoals ? <CheckCircle className="w-4 h-4 text-green-500" /> : <Edit3 className="w-4 h-4" />}
                         </button>
                     </div>
@@ -697,69 +741,39 @@ const AthleteDashboard: React.FC = () => {
                         <textarea
                             value={goals.why}
                             onChange={(e) => setGoals({ ...goals, why: e.target.value })}
-                            className="w-full bg-transparent/50 text-white text-lg font-bold p-3 rounded-xl border border-neutral-700 focus:border-yellow-500 outline-none h-32 resize-none"
+                            className="w-full bg-black/30 text-white text-lg font-bold p-3 rounded-xl border border-[#ceb888]/30 focus:border-[#ceb888] outline-none h-32 resize-none"
                             placeholder="What drives you?"
                         />
                     ) : (
                         <p className="text-lg font-bold text-white whitespace-pre-wrap min-h-[3rem]">
-                            {goals.why || <span className="text-gray-600 italic">State your purpose...</span>}
+                            {goals.why || <span className="text-slate-400 italic">State your purpose...</span>}
                         </p>
                     )}
                 </div>
             </div>
 
-            {/* 5 Pillars Section */}
-            <div className="bg-neutral-900/40 border border-neutral-800 p-4 md:p-8 rounded-3xl">
+            {/* Pillars Section */}
+            <div className={`${isPurePrg ? 'bg-[#162447]/80 border border-[#ceb888]/25' : 'bg-neutral-900/40 border border-neutral-800'} p-4 md:p-8 rounded-3xl`}>
                 <div className="text-center mb-8 md:mb-12">
                     <h2 className="text-2xl md:text-3xl font-black text-white uppercase tracking-tighter mb-4">
-                        The 5 Pillars of <span className="text-red-500 block md:inline">High Performance</span>
+                        The {pillars.length} Pillars of{' '}
+                        <span className={`${isPurePrg ? 'text-[#ceb888]' : 'text-red-500'} block md:inline`}>High Performance</span>
                     </h2>
-                    <p className="text-gray-400 max-w-2xl mx-auto text-sm md:text-base">
+                    <p className="text-slate-300 max-w-2xl mx-auto text-sm md:text-base">
                         A holistic framework designed to build complete athletes.
                     </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4">
-                    {[
-                        {
-                            icon: Brain,
-                            title: 'Psychological',
-                            sub: 'Focus & Resilience',
-                            desc: 'Mental toughness for the game and the boardroom.'
-                        },
-                        {
-                            icon: Target,
-                            title: 'Tactical',
-                            sub: 'Decision Making',
-                            desc: "Strategy on the field and in life's challenges."
-                        },
-                        {
-                            icon: Zap,
-                            title: 'Physical',
-                            sub: 'Energy & Vitality',
-                            desc: 'Building a body that fuels your ambition.'
-                        },
-                        {
-                            icon: Award,
-                            title: 'Technical',
-                            sub: 'Mastery of Craft',
-                            desc: 'Perfecting the mechanics of movement and skill.'
-                        },
-                        {
-                            icon: Users,
-                            title: 'Support',
-                            sub: 'The Foundation',
-                            desc: 'Managing your environment, nutrition, and team.'
-                        }
-                    ].map((pillar, idx) => (
-                        <div key={idx} className="bg-transparent/40 p-5 rounded-2xl border border-neutral-800 hover:border-neutral-600 transition-all hover:-translate-y-1 group flex items-start gap-5">
-                            <div className="w-12 h-12 bg-neutral-800 rounded-xl flex-shrink-0 flex items-center justify-center group-hover:bg-white group-hover:text-black transition-colors">
-                                <pillar.icon className="w-6 h-6 text-white group-hover:text-black transition-colors" />
+                    {pillars.map((pillar, idx) => (
+                        <div key={idx} className={`${isPurePrg ? 'bg-[#0e1935]/80 border-[#ceb888]/20 hover:border-[#ceb888]/50' : 'bg-transparent/40 border-neutral-800 hover:border-neutral-600'} p-5 rounded-2xl border transition-all hover:-translate-y-1 group flex items-start gap-5`}>
+                            <div className={`w-12 h-12 rounded-xl flex-shrink-0 flex items-center justify-center transition-colors ${isPurePrg ? 'bg-[#800000]/80 border border-[#ceb888]/30 group-hover:bg-[#ceb888]' : 'bg-neutral-800 group-hover:bg-white'}`}>
+                                <pillar.icon className={`w-6 h-6 transition-colors ${isPurePrg ? 'text-[#ceb888] group-hover:text-[#0d1730]' : 'text-white group-hover:text-black'}`} />
                             </div>
                             <div className="text-left">
                                 <h3 className="text-lg font-black text-white uppercase mb-0.5">{pillar.title}</h3>
-                                <p className="text-[10px] font-bold text-red-500 uppercase tracking-wider mb-2">{pillar.sub}</p>
-                                <p className="text-sm text-gray-400 leading-relaxed">
+                                <p className={`text-[10px] font-bold uppercase tracking-wider mb-2 ${isPurePrg ? 'text-[#ceb888]' : 'text-red-500'}`}>{pillar.sub}</p>
+                                <p className="text-sm text-slate-300 leading-relaxed">
                                     {pillar.desc}
                                 </p>
                             </div>
@@ -768,80 +782,151 @@ const AthleteDashboard: React.FC = () => {
                 </div>
 
                 {/* Holistic CTA */}
-                <div className="mt-8 md:mt-12 text-center border-t border-neutral-800 pt-8">
+                <div className={`mt-8 md:mt-12 text-center border-t pt-8 ${isPurePrg ? 'border-[#ceb888]/20' : 'border-neutral-800'}`}>
                     <p className="text-base md:text-lg text-white font-medium italic max-w-3xl mx-auto leading-relaxed">
-                        "Our holistic approach ensures that the discipline you build in the lab translates to success in every sector of your life."
+                        "Our holistic approach ensures that the discipline you build in preparation translates to success in every sector of your life."
                     </p>
                 </div>
             </div>
 
-            {/* APEX Guide */}
-            <div className="bg-neutral-900/50 border border-neutral-800 p-8 rounded-3xl">
+            {/* Athlete Guide */}
+            <div className={`${isPurePrg ? 'bg-[#162447]/80 border border-[#ceb888]/25' : 'bg-neutral-900/50 border border-neutral-800'} p-8 rounded-3xl`}>
                 <div className="flex items-center gap-3 mb-6">
-                    <BookOpen className="w-6 h-6 text-purple-500" />
-                    <h3 className="text-xl font-bold text-white">APEX Athlete Guide</h3>
+                    <BookOpen className={`w-6 h-6 ${isPurePrg ? 'text-[#ceb888]' : 'text-purple-500'}`} />
+                    <h3 className="text-xl font-bold text-white">
+                        {isPurePrg ? 'PRG Athlete Guide' : 'APEX Athlete Guide'}
+                    </h3>
                 </div>
-                <ul className="space-y-4">
-                    <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
-                        <Info className="w-6 h-6 text-purple-500 flex-shrink-0 mt-0.5" />
-                        <div>
-                            <strong className="block text-white mb-1">Confused by a metric?</strong>
-                            <span className="text-gray-400 text-sm">Look for the "The Science Explained" tab in each section to understand the 'Why' behind your data.</span>
-                        </div>
-                    </li>
-                    <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
-                        <CheckCircle className="w-6 h-6 text-blue-500 flex-shrink-0 mt-0.5" />
-                        <div>
-                            <strong className="block text-white mb-1">Morning Wellness Check-in</strong>
-                            <span className="text-gray-400 text-sm">Complete your scale ratings (1-10) every morning before 08:00 to track fatigue and readiness.</span>
-                        </div>
-                    </li>
-                    <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
-                        <Activity className="w-6 h-6 text-green-500 flex-shrink-0 mt-0.5" />
-                        <div>
-                            <strong className="block text-white mb-1">Review Physical Results</strong>
-                            <span className="text-gray-400 text-sm">Check your "Physical Results" tab after every testing session to see your progress.</span>
-                        </div>
-                    </li>
-                    <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
-                        <AlertTriangle className="w-6 h-6 text-yellow-500 flex-shrink-0 mt-0.5" />
-                        <div>
-                            <strong className="block text-white mb-1">Monitor Red Flags</strong>
-                            <span className="text-gray-400 text-sm">Pay attention to any alerts or "Growth Areas" highlighted in your reports.</span>
-                        </div>
-                    </li>
-                </ul>
+                {isPurePrg ? (
+                    <ul className="space-y-4">
+                        <li className="flex items-start gap-4 p-4 bg-[#0e1935]/70 rounded-xl border border-[#ceb888]/15">
+                            <Brain className="w-6 h-6 text-[#ceb888] flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">SPAT Mental Performance Profile</strong>
+                                <span className="text-slate-300 text-sm">Complete your SPAT assessment in Mentorship to track Freedom From Worry, Goal Setting, Visualization, Confidence, and Concentration over time.</span>
+                            </div>
+                        </li>
+                        <li className="flex items-start gap-4 p-4 bg-[#0e1935]/70 rounded-xl border border-[#ceb888]/15">
+                            <Target className="w-6 h-6 text-[#ceb888] flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Tactical Whiteboard & Game IQ</strong>
+                                <span className="text-slate-300 text-sm">Use Tactical Analysis to map set pieces, opponent structures, and decision-making patterns before match day.</span>
+                            </div>
+                        </li>
+                        <li className="flex items-start gap-4 p-4 bg-[#0e1935]/70 rounded-xl border border-[#ceb888]/15">
+                            <Video className="w-6 h-6 text-[#ceb888] flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Video Lab & Coaching Review</strong>
+                                <span className="text-slate-300 text-sm">Review match clips and training footage in Video Lab and Coaching to sharpen your technical execution.</span>
+                            </div>
+                        </li>
+                        <li className="flex items-start gap-4 p-4 bg-[#0e1935]/70 rounded-xl border border-[#ceb888]/15">
+                            <Calendar className="w-6 h-6 text-[#ceb888] flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Goals & Match Routines</strong>
+                                <span className="text-slate-300 text-sm">Keep your season goals, pre-match routines, and mental preparation resources up to date inside Mentorship.</span>
+                            </div>
+                        </li>
+                    </ul>
+                ) : (
+                    <ul className="space-y-4">
+                        <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
+                            <Info className="w-6 h-6 text-purple-500 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Confused by a metric?</strong>
+                                <span className="text-gray-400 text-sm">Look for the "The Science Explained" tab in each section to understand the 'Why' behind your data.</span>
+                            </div>
+                        </li>
+                        <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
+                            <CheckCircle className="w-6 h-6 text-blue-500 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Morning Wellness Check-in</strong>
+                                <span className="text-gray-400 text-sm">Complete your scale ratings (1-10) every morning before 08:00 to track fatigue and readiness.</span>
+                            </div>
+                        </li>
+                        <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
+                            <Activity className="w-6 h-6 text-green-500 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Review Physical Results</strong>
+                                <span className="text-gray-400 text-sm">Check your "Physical Results" tab after every testing session to see your progress.</span>
+                            </div>
+                        </li>
+                        <li className="flex items-start gap-4 p-4 bg-transparent/20 rounded-xl border border-neutral-800/50">
+                            <AlertTriangle className="w-6 h-6 text-yellow-500 flex-shrink-0 mt-0.5" />
+                            <div>
+                                <strong className="block text-white mb-1">Monitor Red Flags</strong>
+                                <span className="text-gray-400 text-sm">Pay attention to any alerts or "Growth Areas" highlighted in your reports.</span>
+                            </div>
+                        </li>
+                    </ul>
+                )}
             </div>
 
             {/* Quick Actions */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <button
-                    onClick={() => setActiveView('wellness')}
-                    className="p-8 bg-gradient-to-br from-blue-900/40 to-blue-900/10 border border-blue-500/30 rounded-3xl text-left hover:border-blue-500 transition-all group"
-                >
-                    <Activity className="w-10 h-10 text-blue-400 mb-4 group-hover:scale-110 transition-transform" />
-                    <h3 className="text-2xl font-black text-white mb-2">Daily Check-in</h3>
-                    <p className="text-blue-200/60 font-medium">Log your physical & mental state &rarr;</p>
-                </button>
-                <button
-                    onClick={() => setActiveView('dashboard')}
-                    className="p-8 bg-gradient-to-br from-green-900/40 to-green-900/10 border border-green-500/30 rounded-3xl text-left hover:border-green-500 transition-all group"
-                >
-                    <BarChart2 className="w-10 h-10 text-green-400 mb-4 group-hover:scale-110 transition-transform" />
-                    <h3 className="text-2xl font-black text-white mb-2">View My Progress</h3>
-                    <p className="text-green-200/60 font-medium">Analyze your latest physical results &rarr;</p>
-                </button>
-                <button
-                    onClick={() => { setActiveView('mentorship'); setTimeout(() => setClinicalTab('lower'), 100); /* Hack to ensure render */ }}
-                    className="p-8 bg-gradient-to-br from-purple-900/40 to-purple-900/10 border border-purple-500/30 rounded-3xl text-left hover:border-purple-500 transition-all group"
-                >
-                    <Target className="w-10 h-10 text-purple-400 mb-4 group-hover:scale-110 transition-transform" />
-                    <h3 className="text-2xl font-black text-white mb-2">SPAT Assessment</h3>
-                    <p className="text-purple-200/60 font-medium">Take your Sport Psych Assessment &rarr;</p>
-                </button>
-            </div>
+            {isPurePrg ? (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <button
+                        onClick={() => {
+                            setMentorshipInitialTab('assessment');
+                            setActiveView('mentorship');
+                        }}
+                        className="p-8 bg-gradient-to-br from-[#800000]/70 to-[#162447]/90 border border-[#ceb888]/35 rounded-3xl text-left hover:border-[#ceb888] transition-all group"
+                    >
+                        <Activity className="w-10 h-10 text-[#ceb888] mb-4 group-hover:scale-110 transition-transform" />
+                        <h3 className="text-2xl font-black text-white mb-2">SPAT Assessment</h3>
+                        <p className="text-[#f1e5c8]/80 font-medium">Take or review your saved SPAT profile &rarr;</p>
+                    </button>
+                    <button
+                        onClick={() => setActiveView('tactical')}
+                        className="p-8 bg-gradient-to-br from-[#1b2e5e] to-[#121e3d] border border-[#ceb888]/30 rounded-3xl text-left hover:border-[#ceb888] transition-all group"
+                    >
+                        <Target className="w-10 h-10 text-[#ceb888] mb-4 group-hover:scale-110 transition-transform" />
+                        <h3 className="text-2xl font-black text-white mb-2">Tactical Analysis</h3>
+                        <p className="text-slate-300 font-medium">Open the PRG tactical whiteboard &rarr;</p>
+                    </button>
+                    <button
+                        onClick={() => setActiveView('videolab')}
+                        className="p-8 bg-gradient-to-br from-[#1b2e5e] to-[#2a1524] border border-[#ceb888]/30 rounded-3xl text-left hover:border-[#ceb888] transition-all group"
+                    >
+                        <Video className="w-10 h-10 text-[#ceb888] mb-4 group-hover:scale-110 transition-transform" />
+                        <h3 className="text-2xl font-black text-white mb-2">Video Lab</h3>
+                        <p className="text-slate-300 font-medium">Analyze match and training footage &rarr;</p>
+                    </button>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <button
+                        onClick={() => setActiveView('wellness')}
+                        className="p-8 bg-gradient-to-br from-blue-900/40 to-blue-900/10 border border-blue-500/30 rounded-3xl text-left hover:border-blue-500 transition-all group"
+                    >
+                        <Activity className="w-10 h-10 text-blue-400 mb-4 group-hover:scale-110 transition-transform" />
+                        <h3 className="text-2xl font-black text-white mb-2">Daily Check-in</h3>
+                        <p className="text-blue-200/60 font-medium">Log your physical & mental state &rarr;</p>
+                    </button>
+                    <button
+                        onClick={() => setActiveView('dashboard')}
+                        className="p-8 bg-gradient-to-br from-green-900/40 to-green-900/10 border border-green-500/30 rounded-3xl text-left hover:border-green-500 transition-all group"
+                    >
+                        <BarChart2 className="w-10 h-10 text-green-400 mb-4 group-hover:scale-110 transition-transform" />
+                        <h3 className="text-2xl font-black text-white mb-2">View My Progress</h3>
+                        <p className="text-green-200/60 font-medium">Analyze your latest physical results &rarr;</p>
+                    </button>
+                    <button
+                        onClick={() => {
+                            setMentorshipInitialTab('assessment');
+                            setActiveView('mentorship');
+                        }}
+                        className="p-8 bg-gradient-to-br from-purple-900/40 to-purple-900/10 border border-purple-500/30 rounded-3xl text-left hover:border-purple-500 transition-all group"
+                    >
+                        <Target className="w-10 h-10 text-purple-400 mb-4 group-hover:scale-110 transition-transform" />
+                        <h3 className="text-2xl font-black text-white mb-2">SPAT Assessment</h3>
+                        <p className="text-purple-200/60 font-medium">Take your Sport Psych Assessment &rarr;</p>
+                    </button>
+                </div>
+            )}
         </div>
-    );
+        );
+    };
     // PDF Handlers
     // PDF Handlers
     const handleDownloadTechnical = async () => await generateTechnicalReport(athlete, analysis);
@@ -906,15 +991,15 @@ const AthleteDashboard: React.FC = () => {
 
             <div className="space-y-8 animate-fade-in">
 
-                <div className="min-h-screen bg-transparent text-white pb-20 font-sans">
+                <div className={`min-h-screen ${isPurePrg ? 'bg-gradient-to-br from-[#0e1a36] via-[#142347] to-[#1e1020]' : 'bg-transparent'} text-white pb-20 font-sans`}>
 
                     {/* Fixed Header Removed */}
 
                     {/* SIDEBAR NAVIGATION */}
                     {/* Overlay for Mobile */}
-                    {sidebarOpen && <div className="fixed inset-0 bg-transparent/80 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+                    {sidebarOpen && <div className="fixed inset-0 bg-black/60 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />}
 
-                    <div className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0a0a0a] border-r border-neutral-800 transform transition-transform duration-300 lg:translate-x-0 pt-8 pb-10 flex flex-col top-24 overflow-y-auto ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                    <div className={`fixed inset-y-0 left-0 z-40 w-64 ${isPurePrg ? 'bg-[#0f1b38]/95 border-r border-[#ceb888]/20' : 'bg-[#0a0a0a] border-r border-neutral-800'} transform transition-transform duration-300 lg:translate-x-0 pt-8 pb-10 flex flex-col top-0 lg:top-0 overflow-y-auto ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
                         <div className="px-6 space-y-2">
                             {/* HOME */}
                             <WrappedNavItem active={activeView === 'home'} onClick={() => { setActiveView('home'); setSidebarOpen(false); }} icon={Home} label="Home" theme={theme} />
@@ -954,12 +1039,13 @@ const AthleteDashboard: React.FC = () => {
                                             if (!isUnlocked) {
                                                 alert("Mentorship Access Required. Please upgrade your package.");
                                             } else {
+                                                setMentorshipInitialTab('overview');
                                                 setActiveView('mentorship');
                                                 setSidebarOpen(false);
                                             }
                                         }}
-                                        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeView === 'mentorship' ? (theme.primary === '#800000' ? 'font-bold shadow-lg' : 'bg-white text-black font-bold') : isUnlocked ? 'text-gray-400 hover:text-white hover:bg-neutral-800' : 'text-gray-600 cursor-not-allowed opacity-50'}`}
-                                        style={activeView === 'mentorship' && theme.primary === '#800000' ? { backgroundColor: theme.accent, color: theme.secondary } : {}}
+                                        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeView === 'mentorship' ? (theme.primary === '#800000' ? 'font-bold shadow-lg border border-[#ceb888]/40' : 'bg-white text-black font-bold') : isUnlocked ? (isPurePrg ? 'text-slate-300 hover:text-white hover:bg-[#1e3160]' : 'text-gray-400 hover:text-white hover:bg-neutral-800') : 'text-gray-600 cursor-not-allowed opacity-50'}`}
+                                        style={activeView === 'mentorship' && theme.primary === '#800000' ? { backgroundColor: '#800000', color: '#ceb888' } : {}}
                                     >
                                         <BookOpen className="w-5 h-5" />
                                         <span>Mentorship</span>
@@ -1037,7 +1123,7 @@ const AthleteDashboard: React.FC = () => {
                     <div ref={dashboardRef} className="pt-32 px-4 md:px-8 w-full mx-auto space-y-8 lg:pl-72">
 
                         {/* Floating Control Bar (The "Shorter Rectangle") */}
-                        <div className="bg-neutral-900/50 border border-neutral-800 p-4 rounded-2xl flex flex-row items-center justify-between gap-4 backdrop-blur-sm w-full">
+                        <div className={`${isPurePrg ? 'bg-[#162447]/90 border-[#ceb888]/25' : 'bg-neutral-900/50 border-neutral-800'} border p-4 rounded-2xl flex flex-row items-center justify-between gap-4 backdrop-blur-sm w-full`}>
                             <div className="flex items-center gap-4">
                                 <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 -ml-2 text-gray-400 hover:text-white lg:hidden">
                                     <Menu className="w-6 h-6" />
@@ -1085,11 +1171,22 @@ const AthleteDashboard: React.FC = () => {
                                 <div className="flex items-center gap-6">
                                     <div className="flex flex-col items-end text-right whitespace-nowrap">
                                         <div className="hidden md:flex items-center gap-2 mb-1 justify-end">
-                                            <span className="text-white font-black text-xl tracking-tighter italic">APEX LAB</span>
-                                            <div className="bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">BETA</div>
+                                            {isPurePrg ? (
+                                                <>
+                                                    <span className="text-white font-black text-xl tracking-tighter italic">PRG HP PORTAL</span>
+                                                    <div className="bg-[#800000] border border-[#ceb888]/40 text-[#ceb888] text-[10px] font-bold px-2 py-0.5 rounded uppercase">PRG</div>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <span className="text-white font-black text-xl tracking-tighter italic">APEX LAB</span>
+                                                    <div className="bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">BETA</div>
+                                                </>
+                                            )}
                                         </div>
                                         <div className="flex items-center gap-2 justify-end">
-                                            <span className="hidden md:inline text-gray-400 text-xs font-bold uppercase">{athlete.package} Tier</span>
+                                            <span className={`hidden md:inline text-xs font-bold uppercase ${isPurePrg ? 'text-[#ceb888]' : 'text-gray-400'}`}>
+                                                {isPurePrg ? athlete.package : `${athlete.package} Tier`}
+                                            </span>
                                             <span className="hidden md:inline text-neutral-700 text-xs">|</span>
                                             <h1 className="text-sm font-bold text-white">{athlete.name}</h1>
                                         </div>
@@ -1109,7 +1206,7 @@ const AthleteDashboard: React.FC = () => {
                         </div>
 
                         {/* v16.1 Onboarding: Coach Trigger for Missing VALD ID */}
-                        {(!athlete.valdProfileId && (pkg.includes('testing') || pkg.includes('elite'))) && (
+                        {(!isPurePrg && !athlete.valdProfileId && (pkg.includes('testing') || pkg.includes('elite'))) && (
                             <div className="bg-gradient-to-r from-neutral-900 to-neutral-800 border border-neutral-700 p-6 rounded-2xl flex items-center justify-between mb-8 animate-fade-in">
                                 <div className="flex items-center gap-4">
                                     <div className="p-3 bg-neutral-700 rounded-full">
@@ -1145,7 +1242,7 @@ const AthleteDashboard: React.FC = () => {
                         {activeView === 'pillars' && renderPillars()}
 
                         {/* VIEW: DASHBOARD (Physical Results) */}
-                        {activeView === 'dashboard' && (
+                        {!isPurePrg && activeView === 'dashboard' && (
                             <div className="space-y-12 animate-fade-in">
 
                                 {/* v21.0: View Toggle & Controls */}
@@ -1827,7 +1924,12 @@ const AthleteDashboard: React.FC = () => {
                         {/* VIEW: MENTORSHIP & GOALS */}
                         {activeView === 'mentorship' && (
                             <div className="animate-fade-in">
-                                <PortalMentorship athleteName={athlete.name} tier={athlete.package} />
+                                <PortalMentorship
+                                    athleteName={athlete.name}
+                                    tier={athlete.package}
+                                    initialTab={mentorshipInitialTab}
+                                    prgTheme={isPurePrg}
+                                />
                             </div>
                         )}
 
@@ -1860,7 +1962,7 @@ const AthleteDashboard: React.FC = () => {
                         )}
 
                         {/* VIEW: REPORTS */}
-                        {activeView === 'reports' && (
+                        {!isPurePrg && activeView === 'reports' && (
                             <div className="space-y-8 animate-fade-in">
                                 <h2 className="text-3xl font-black text-white">Performance Reports</h2>
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -1930,7 +2032,7 @@ const AthleteDashboard: React.FC = () => {
                         )}
 
                         {/* VIEW: WELLNESS (v11.5) */}
-                        {activeView === 'wellness' && (
+                        {!isPurePrg && activeView === 'wellness' && (
                             <div className="space-y-8 animate-fade-in">
                                 {/* Header & CTA */}
                                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
