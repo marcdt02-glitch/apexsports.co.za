@@ -1,9 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from 'recharts';
-import { Download, ChevronRight, CheckCircle, AlertCircle, RefreshCw, Loader2 } from 'lucide-react';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { Download, Image as ImageIcon, ChevronRight, CheckCircle, AlertCircle, RefreshCw, Loader2 } from 'lucide-react';
 import { supabase, SpatAssessmentRecord, SpatSubscaleScores } from '../../lib/supabase';
+import { downloadSpatDiagramPng, downloadSpatReportPdf } from '../../utils/spatExport';
 
 // --- DATA & CONFIG ---
 
@@ -197,60 +196,32 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handleDownloadPDF = async (mode: 'dark' | 'light') => {
+    const handleSaveDiagramPng = async () => {
         if (!chartRef.current) return;
+        try {
+            await downloadSpatDiagramPng(chartRef.current, {
+                athleteName,
+                tier,
+                scores,
+                totalScore,
+            });
+        } catch (err) {
+            console.error('Failed to save diagram PNG:', err);
+        }
+    };
 
-        const logoUrl = '/images/logo.png';
-        const logoImg = new Image();
-        logoImg.src = logoUrl;
-        await new Promise((resolve) => { logoImg.onload = resolve; logoImg.onerror = resolve; setTimeout(resolve, 1000); });
-
-        const canvas = await html2canvas(chartRef.current, {
-            scale: 2,
-            backgroundColor: mode === 'light' ? '#ffffff' : '#0a0a0a',
-            onclone: (clonedDoc) => {
-                if (mode === 'light') {
-                    // Text Force Black
-                    const all = clonedDoc.querySelectorAll('*');
-                    all.forEach((e: any) => {
-                        const s = window.getComputedStyle(e);
-                        if (s.color === 'rgb(255, 255, 255)' || e.classList.contains('text-white')) {
-                            e.style.color = '#000000';
-                            if (e.tagName === 'h3' || e.tagName === 'h2') e.style.fontWeight = 'bold';
-                        }
-                        if (s.backgroundColor.includes('rgba(0, 0, 0') || s.backgroundColor === 'rgb(0, 0, 0)' || s.backgroundColor === 'rgb(23, 23, 23)') {
-                            e.style.backgroundColor = '#ffffff';
-                            e.style.border = '1px solid #ddd';
-                        }
-                    });
-                }
-            }
-        });
-
-        const imgData = canvas.toDataURL('image/png');
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const width = pdf.internal.pageSize.getWidth();
-
-        // Header
-        pdf.setFillColor(0, 0, 0);
-        pdf.rect(0, 0, width, 50, 'F');
-        try { if (logoImg.complete) pdf.addImage(logoImg, 'PNG', 10, 10, 30, 30); } catch (e) { }
-
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(22);
-        pdf.text("APEX SPAT Report", 50, 25);
-
-        pdf.setFontSize(10);
-        pdf.setFont('helvetica', 'normal');
-        pdf.text(`Athlete: ${athleteName}`, 50, 35);
-        pdf.text(`Total Score: ${totalScore} / 240  |  Tier: ${tier || 'N/A'}`, 50, 41);
-
-        // Content
-        const imgHeight = (canvas.height * width) / canvas.width;
-        pdf.addImage(imgData, 'PNG', 0, 55, width, imgHeight);
-
-        pdf.save(`${athleteName}_SPAT_${mode}.pdf`);
+    const handleDownloadPDF = async () => {
+        if (!chartRef.current) return;
+        try {
+            await downloadSpatReportPdf(chartRef.current, {
+                athleteName,
+                tier,
+                scores,
+                totalScore,
+            });
+        } catch (err) {
+            console.error('Failed to download PDF:', err);
+        }
     };
 
     if (showResults) {
@@ -380,11 +351,11 @@ const SpatQuestionnaire: React.FC<SpatProps> = ({
                         </button>
                     )}
                     <div className="flex gap-2">
-                        <button type="button" onClick={() => handleDownloadPDF('dark')} className="flex items-center gap-2 bg-neutral-900 border border-neutral-800 text-white px-4 py-3 rounded-full font-bold hover:bg-neutral-800 transition-colors text-xs">
-                            <Download className="w-4 h-4" /> Dark PDF
+                        <button type="button" onClick={handleSaveDiagramPng} className="flex items-center gap-2 bg-white text-black px-5 py-3 rounded-full font-bold hover:bg-neutral-200 transition-colors text-xs">
+                            <ImageIcon className="w-4 h-4" /> Save Diagram PNG
                         </button>
-                        <button type="button" onClick={() => handleDownloadPDF('light')} className="flex items-center gap-2 bg-white text-black px-4 py-3 rounded-full font-bold hover:bg-gray-200 transition-colors text-xs border border-gray-300">
-                            <Download className="w-4 h-4" /> Print PDF
+                        <button type="button" onClick={handleDownloadPDF} className="flex items-center gap-2 bg-neutral-900 border border-neutral-800 text-white px-5 py-3 rounded-full font-bold hover:bg-neutral-800 transition-colors text-xs">
+                            <Download className="w-4 h-4" /> Download PDF
                         </button>
                     </div>
                 </div>

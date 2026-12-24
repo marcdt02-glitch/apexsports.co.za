@@ -13,13 +13,13 @@ import {
   Activity,
   ChevronRight,
   Download,
+  Image as ImageIcon,
   RefreshCw,
   Plus,
   AlertCircle,
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
 import { supabase, SpatAssessmentRecord, SpatSubscaleScores } from '../../lib/supabase';
+import { downloadSpatDiagramPng, downloadSpatReportPdf } from '../../utils/spatExport';
 
 const SUBSCALE_LABELS: Record<keyof SpatSubscaleScores, string> = {
   FCW: 'Freedom From Worry',
@@ -162,37 +162,34 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
       ? Math.max(...assessments.map((a) => Number(a.total_score) || 0))
       : 0;
 
+  const handleSaveDiagramPng = async () => {
+    if (!chartRef.current || !selected) return;
+    try {
+      await downloadSpatDiagramPng(chartRef.current, {
+        athleteName,
+        dateLabel: formatDate(selected.created_at),
+        tier,
+        scores: selected.subscale_scores,
+        totalScore: Number(selected.total_score) || 0,
+      });
+    } catch (err) {
+      console.error('Failed to save diagram PNG:', err);
+    }
+  };
+
   const handleDownloadPDF = async () => {
     if (!chartRef.current || !selected) return;
-
-    const canvas = await html2canvas(chartRef.current, {
-      scale: 2,
-      backgroundColor: '#0a0a0a',
-    });
-
-    const imgData = canvas.toDataURL('image/png');
-    const pdf = new jsPDF('p', 'mm', 'a4');
-    const width = pdf.internal.pageSize.getWidth();
-
-    pdf.setFillColor(0, 0, 0);
-    pdf.rect(0, 0, width, 45, 'F');
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(20);
-    pdf.text('APEX SPAT Report', 15, 22);
-
-    pdf.setFontSize(10);
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Athlete: ${athleteName}`, 15, 31);
-    pdf.text(
-      `Date: ${formatDate(selected.created_at)}  |  Total Score: ${selected.total_score} / 240  |  Tier: ${tier}`,
-      15,
-      38
-    );
-
-    const imgHeight = (canvas.height * width) / canvas.width;
-    pdf.addImage(imgData, 'PNG', 0, 50, width, imgHeight);
-    pdf.save(`${athleteName.replace(/\s+/g, '_')}_SPAT_${formatDate(selected.created_at)}.pdf`);
+    try {
+      await downloadSpatReportPdf(chartRef.current, {
+        athleteName,
+        dateLabel: formatDate(selected.created_at),
+        tier,
+        scores: selected.subscale_scores,
+        totalScore: Number(selected.total_score) || 0,
+      });
+    } catch (err) {
+      console.error('Failed to download PDF:', err);
+    }
   };
 
   if (!isControlled && !hasSupabaseUser && !isLoading) {
@@ -385,19 +382,29 @@ const SpatHistory: React.FC<SpatHistoryProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handleDownloadPDF}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-neutral-900 border border-neutral-800 text-white text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download PDF
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveDiagramPng}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white text-black text-xs font-bold uppercase tracking-wider hover:bg-neutral-200 transition-colors"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  Save Diagram PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPDF}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-neutral-900 border border-neutral-800 text-white text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download PDF
+                </button>
+              </div>
               {onStartNew && (
                 <button
                   type="button"
                   onClick={onStartNew}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold uppercase tracking-wider hover:bg-neutral-200 transition-colors"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-neutral-900 border border-neutral-700 text-white text-xs font-bold uppercase tracking-wider hover:bg-neutral-800 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   New SPAT Assessment
