@@ -35,7 +35,7 @@ const normalizeSupabaseUrl = (raw?: string): { url: string | null; error: string
     return {
       url: null,
       error:
-        'VITE_SUPABASE_URL is not a valid https:// URL. Check Vercel Environment Variables to make sure it is set to https://iftzbgydwaklzoqtczmg.supabase.co (without quotes and not swapped with the anon key).',
+        'VITE_SUPABASE_URL is not a valid https:// URL. Check Vercel Environment Variables to make sure it is set to your https://<project>.supabase.co URL (without quotes and not swapped with the anon key).',
     };
   }
 };
@@ -84,6 +84,23 @@ export interface AthleteProfile {
   position: string | null;
   cohort_code: string | null;
   access_tier: string | null;
+  popia_consent?: boolean | null;
+  popia_consent_at?: string | null;
+  video_analysis_consent?: boolean | null;
+  guardian_consent?: boolean | null;
+  guardian_name?: string | null;
+  parent_email?: string | null;
+  created_at?: string;
+}
+
+export interface VideoAnalysisRecord {
+  id: string;
+  athlete_id: string;
+  title: string;
+  storage_path: string;
+  sport: string;
+  assessment_type: string;
+  status: string;
   created_at?: string;
 }
 

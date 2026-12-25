@@ -1,8 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, CheckSquare, Lock, Unlock } from 'lucide-react';
+import { Calendar, CheckSquare, Lock, Unlock, AlertCircle } from 'lucide-react';
+import {
+    PopiaConsentFields,
+    PopiaConsentState,
+    INITIAL_POPIA_CONSENT,
+    isPopiaConsentValid,
+    validatePopiaConsent,
+} from '../components/PopiaConsentFields';
 
 const WelcomeAthlete: React.FC = () => {
     const [isFormSubmitted, setIsFormSubmitted] = useState(false);
+    const [consent, setConsent] = useState<PopiaConsentState>(INITIAL_POPIA_CONSENT);
+    const [consentError, setConsentError] = useState<string | null>(null);
 
     // Placeholder for Meta Pixel
     useEffect(() => {
@@ -11,6 +20,12 @@ const WelcomeAthlete: React.FC = () => {
     }, []);
 
     const handleUnlock = () => {
+        const err = validatePopiaConsent(consent, { requireAge: true });
+        if (err) {
+            setConsentError(err);
+            return;
+        }
+        setConsentError(null);
         setIsFormSubmitted(true);
         // console.log("Meta Pixel: Track Form Confirmation / Unlock");
     };
@@ -51,21 +66,39 @@ const WelcomeAthlete: React.FC = () => {
                             Loading…
                         </iframe>
                     </div>
-                    <div className="bg-neutral-800 px-6 py-4 border-t border-neutral-700 flex flex-col md:flex-row items-center justify-between gap-4">
-                        <p className="text-gray-400 text-sm">
-                            I have completed and submitted the form above.
-                        </p>
-                        <button
-                            onClick={handleUnlock}
-                            disabled={isFormSubmitted}
-                            className={`flex items-center gap-2 px-6 py-2 rounded-lg font-bold transition-all ${isFormSubmitted
-                                ? 'bg-green-600 text-white cursor-default'
-                                : 'bg-white text-black hover:bg-gray-200'
-                                }`}
-                        >
-                            {isFormSubmitted ? <CheckSquare className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
-                            {isFormSubmitted ? 'Confirmed' : 'Unlock Scheduling'}
-                        </button>
+                    <div className="bg-neutral-900 px-6 py-6 border-t border-neutral-700 space-y-5">
+                        {consentError && (
+                            <div className="p-3.5 rounded-xl bg-neutral-950 border border-white/25 flex items-start gap-2.5 text-xs text-neutral-200">
+                                <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                                <span>{consentError}</span>
+                            </div>
+                        )}
+
+                        <PopiaConsentFields
+                            value={consent}
+                            onChange={setConsent}
+                            showAgeInput
+                            showVideoConsent
+                            theme="dark"
+                            idPrefix="welcome-athlete"
+                        />
+
+                        <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-2">
+                            <p className="text-gray-400 text-sm">
+                                I have completed the onboarding form and confirmed POPIA consent above.
+                            </p>
+                            <button
+                                onClick={handleUnlock}
+                                disabled={isFormSubmitted || !isPopiaConsentValid(consent, { requireAge: true })}
+                                className={`flex items-center gap-2 px-6 py-2.5 rounded-lg font-bold transition-all ${isFormSubmitted
+                                    ? 'bg-green-600 text-white cursor-default'
+                                    : 'bg-white text-black hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed'
+                                    }`}
+                            >
+                                {isFormSubmitted ? <CheckSquare className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                                {isFormSubmitted ? 'Confirmed' : 'Unlock Scheduling'}
+                            </button>
+                        </div>
                     </div>
                 </div>
 

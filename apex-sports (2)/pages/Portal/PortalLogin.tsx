@@ -205,9 +205,9 @@ const PortalLogin: React.FC = () => {
                         Request Access
                     </a>
 
-                    <div className="flex items-center justify-between text-[10px] text-gray-600 font-mono uppercase tracking-wider">
-                        <span>v16.1.4 Secure</span>
-                        <a href="mailto:support@apexsports.co.za" className="hover:text-gray-400 transition-colors">Help</a>
+                    <div className="flex items-center justify-between text-[10px] text-gray-500 font-mono uppercase tracking-wider">
+                        <Link to="/privacy" className="hover:text-white transition-colors underline underline-offset-4">POPIA &amp; Privacy</Link>
+                        <a href="mailto:support@apexsports.co.za" className="hover:text-gray-300 transition-colors">Help</a>
                     </div>
                 </div>
             </div>

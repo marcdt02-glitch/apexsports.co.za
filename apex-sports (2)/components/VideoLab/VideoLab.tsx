@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { useGoogleDrivePicker, DriveFile } from './useGoogleDrivePicker';
 import { VideoAnalysisPlayer } from './VideoAnalysisPlayer';
+import PrivateVideoLab from './PrivateVideoLab';
+import type { VideoAnalysisRecord } from '../../lib/supabase';
 
 // Creative / Playground Videos
 const PLAYGROUND_VIDEOS = [
@@ -17,6 +19,7 @@ const PLAYGROUND_VIDEOS = [
 
 export const VideoLab: React.FC = () => {
     // STATE
+    const [labTab, setLabTab] = useState<'vault' | 'analyzer'>('vault');
     const [currentVideo, setCurrentVideo] = useState<DriveFile | null>(null);
     const [compareVideo, setCompareVideo] = useState<DriveFile | null>(null);
     const [showBioInfo, setShowBioInfo] = useState(false);
@@ -100,6 +103,18 @@ export const VideoLab: React.FC = () => {
         else setCurrentVideo(file);
 
         setShowProSidebar(false);
+    };
+
+    const handleOpenPrivateVideoInAnalyzer = (video: VideoAnalysisRecord, signedUrl: string) => {
+        const playableFile: DriveFile = {
+            id: video.id,
+            name: `${video.title} (${video.sport} · ${video.assessment_type})`,
+            url: signedUrl,
+            embedUrl: signedUrl,
+            mimeType: 'video/mp4',
+        };
+        setCurrentVideo(playableFile);
+        setLabTab('analyzer');
     };
 
     const handleSaveAnalysis = (data: any) => {
@@ -213,8 +228,43 @@ export const VideoLab: React.FC = () => {
                 </div>
             )}
 
+            {/* Mode Switcher (Private Cloud Vault vs Local/Drive Analyzer) */}
+            {!currentVideo && (
+                <div className="flex flex-wrap gap-2 border-b border-[#ceb888]/20 pb-4">
+                    <button
+                        type="button"
+                        onClick={() => setLabTab('vault')}
+                        className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
+                            labTab === 'vault'
+                                ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
+                                : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white'
+                        }`}
+                    >
+                        <Lock className="w-4 h-4" />
+                        <span>Private Cloud Vault</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setLabTab('analyzer')}
+                        className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
+                            labTab === 'analyzer'
+                                ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
+                                : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white'
+                        }`}
+                    >
+                        <PlayCircle className="w-4 h-4" />
+                        <span>Quick Local / Drive Analyzer</span>
+                    </button>
+                </div>
+            )}
+
             {/* Main Interface */}
-            {!currentVideo ? (
+            {!currentVideo && labTab === 'vault' ? (
+                <PrivateVideoLab
+                    prgTheme
+                    onOpenInAnalyzer={handleOpenPrivateVideoInAnalyzer}
+                />
+            ) : !currentVideo ? (
                 // Empty State / Welcome Screen
                 <div className="space-y-12">
                     {/* Hero */}

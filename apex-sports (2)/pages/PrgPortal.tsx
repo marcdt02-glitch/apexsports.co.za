@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import type { Session, User } from '@supabase/supabase-js';
 import {
   Mail,
@@ -16,6 +16,7 @@ import {
   User as UserIcon,
   ShieldCheck,
   LayoutDashboard,
+  Video,
 } from 'lucide-react';
 import {
   supabase,
@@ -29,6 +30,15 @@ import { useData } from '../context/DataContext';
 import { ApexLogo } from '../components/ApexLogo';
 import SpatQuestionnaire from '../components/Mentorship/SpatQuestionnaire';
 import SpatHistory from '../components/Mentorship/SpatHistory';
+import PrivateVideoLab from '../components/VideoLab/PrivateVideoLab';
+import {
+  PopiaConsentFields,
+  PopiaConsentState,
+  isPopiaConsentValid,
+  validatePopiaConsent,
+  profileNeedsPopiaConsent,
+  isMinorAge,
+} from '../components/PopiaConsentFields';
 
 const DEFAULT_INVITE_CODE = 'PRG-HP26';
 
@@ -64,7 +74,7 @@ const PrgPortal: React.FC = () => {
   const [profileLoading, setProfileLoading] = useState(false);
 
   // Portal Navigation & SPAT History State
-  const [activeTab, setActiveTab] = useState<'spat' | 'history'>('spat');
+  const [activeTab, setActiveTab] = useState<'spat' | 'history' | 'videolab'>('spat');
   const [assessments, setAssessments] = useState<SpatAssessmentRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -84,6 +94,11 @@ const PrgPortal: React.FC = () => {
   const [age, setAge] = useState('');
   const [position, setPosition] = useState('');
   const [inviteCode, setInviteCode] = useState(DEFAULT_INVITE_CODE);
+  const [popiaConsent, setPopiaConsent] = useState(false);
+  const [videoAnalysisConsent, setVideoAnalysisConsent] = useState(false);
+  const [guardianName, setGuardianName] = useState('');
+  const [parentEmail, setParentEmail] = useState('');
+  const [guardianConsent, setGuardianConsent] = useState(false);
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
@@ -153,6 +168,14 @@ const PrgPortal: React.FC = () => {
 
         const loadedProfile = data as AthleteProfile;
         setProfile(loadedProfile);
+
+        // Pre-populate consent state in case an existing profile still needs POPIA / minor consent
+        setAge(loadedProfile.age != null ? String(loadedProfile.age) : '');
+        setPopiaConsent(Boolean(loadedProfile.popia_consent));
+        setVideoAnalysisConsent(Boolean(loadedProfile.video_analysis_consent));
+        setGuardianName(loadedProfile.guardian_name || '');
+        setParentEmail(loadedProfile.parent_email || '');
+        setGuardianConsent(Boolean(loadedProfile.guardian_consent));
 
         const rows = await fetchAssessments(user.id);
         setActiveTab(rows.length > 0 ? 'history' : 'spat');
@@ -241,7 +264,7 @@ const PrgPortal: React.FC = () => {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin + '/prg',
+          redirectTo: `${window.location.origin}/prg`,
         },
       });
       if (error) throw error;
@@ -311,6 +334,7 @@ const PrgPortal: React.FC = () => {
     const cleanPosition = position.trim();
     const parsedAge = Number(age);
     const normalizedCode = inviteCode.trim().toUpperCase();
+    const isMinor = Number.isFinite(parsedAge) && parsedAge > 0 && parsedAge < 18;
 
     if (!cleanFirst || !cleanLast || !cleanPosition || !age) {
       setOnboardingError('Please complete all required fields.');
@@ -325,6 +349,26 @@ const PrgPortal: React.FC = () => {
     if (!normalizedCode) {
       setOnboardingError('Please enter your camp invite code.');
       return;
+    }
+
+    if (!popiaConsent) {
+      setOnboardingError('Please accept the POPIA data processing consent to continue.');
+      return;
+    }
+
+    if (isMinor) {
+      if (!guardianName.trim() || !parentEmail.trim()) {
+        setOnboardingError(
+          'Athletes under 18 must provide a Parent/Guardian full name and email address.'
+        );
+        return;
+      }
+      if (!guardianConsent) {
+        setOnboardingError(
+          'Parent/Guardian permission confirmation is required for athletes under 18.'
+        );
+        return;
+      }
     }
 
     setOnboardingBusy(true);
@@ -360,6 +404,12 @@ const PrgPortal: React.FC = () => {
           position: cleanPosition,
           cohort_code: cohort.code,
           access_tier: 'pilot',
+          popia_consent: true,
+          popia_consent_at: new Date().toISOString(),
+          video_analysis_consent: videoAnalysisConsent,
+          guardian_consent: isMinor ? guardianConsent : false,
+          guardian_name: isMinor ? guardianName.trim() : null,
+          parent_email: isMinor ? parentEmail.trim() : null,
         })
         .select()
         .single();
@@ -376,6 +426,55 @@ const PrgPortal: React.FC = () => {
       setOnboardingError(
         err?.message || 'Unable to save your athlete profile. Please try again.'
       );
+    } finally {
+      setOnboardingBusy(false);
+    }
+  };
+
+  const handleExistingConsentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session?.user || !profile) return;
+
+    setOnboardingError(null);
+    const consentState: PopiaConsentState = {
+      age,
+      popiaConsent,
+      videoAnalysisConsent,
+      guardianName,
+      parentEmail,
+      guardianConsent,
+    };
+    const validationError = validatePopiaConsent(consentState, { requireAge: true });
+    if (validationError) {
+      setOnboardingError(validationError);
+      return;
+    }
+
+    const parsedAge = Number(age);
+    const minor = isMinorAge(parsedAge);
+
+    setOnboardingBusy(true);
+    try {
+      const { data: updatedProfile, error: updateError } = await supabase
+        .from('profiles')
+        .update({
+          age: parsedAge,
+          popia_consent: true,
+          popia_consent_at: new Date().toISOString(),
+          video_analysis_consent: videoAnalysisConsent,
+          guardian_consent: minor ? guardianConsent : false,
+          guardian_name: minor ? guardianName.trim() : null,
+          parent_email: minor ? parentEmail.trim() : null,
+        })
+        .eq('id', session.user.id)
+        .select()
+        .single();
+
+      if (updateError) throw updateError;
+      setProfile(updatedProfile as AthleteProfile);
+    } catch (err: any) {
+      console.error('Failed to update POPIA consent:', err);
+      setOnboardingError(err?.message || 'Unable to save consent. Please try again.');
     } finally {
       setOnboardingBusy(false);
     }
@@ -796,9 +895,118 @@ const PrgPortal: React.FC = () => {
                 </div>
               </div>
 
+              {/* POPIA & Minor Consent Gate */}
+              <div className="pt-2 border-t border-[#ceb888]/20 space-y-3">
+                <p className="text-[11px] font-mono uppercase tracking-widest text-[#ceb888]">
+                  POPIA &amp; Data Consent
+                </p>
+
+                <label className="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e1935]/90 border border-[#ceb888]/20 cursor-pointer hover:border-[#ceb888]/45 transition-colors">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={popiaConsent}
+                    onChange={(e) => setPopiaConsent(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#800000] rounded shrink-0"
+                  />
+                  <span className="text-xs text-slate-200 leading-relaxed">
+                    <span className="text-[#ceb888] font-bold">Required:</span> I consent to Apex Sports processing my personal and performance data in accordance with POPIA (Protection of Personal Information Act) for coaching and assessment purposes.{' '}
+                    <Link
+                      to="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#ceb888] underline underline-offset-4 hover:text-white font-semibold"
+                    >
+                      Read Privacy Policy
+                    </Link>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 p-3.5 rounded-xl bg-[#0e1935]/90 border border-[#ceb888]/20 cursor-pointer hover:border-[#ceb888]/45 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={videoAnalysisConsent}
+                    onChange={(e) => setVideoAnalysisConsent(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#800000] rounded shrink-0"
+                  />
+                  <span className="text-xs text-slate-200 leading-relaxed">
+                    <span className="text-[#ceb888] font-bold">Required for Video Lab:</span> I consent to uploading and storing video footage securely for biomechanical / markerless screening analysis.
+                  </span>
+                </label>
+
+                {age !== '' && Number(age) > 0 && Number(age) < 18 && (
+                  <div className="p-4 rounded-2xl bg-[#1f1325]/90 border border-[#ceb888]/35 space-y-3.5">
+                    <div>
+                      <p className="text-[11px] font-mono uppercase tracking-widest text-[#ceb888]">
+                        Minor Athlete &middot; Parent / Guardian Consent Required
+                      </p>
+                      <p className="text-xs text-slate-300 mt-1">
+                        Because you are under 18, POPIA requires parent or legal guardian details and permission.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="prg-guardian-name"
+                        className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
+                      >
+                        Parent / Guardian Full Name
+                      </label>
+                      <input
+                        id="prg-guardian-name"
+                        type="text"
+                        required
+                        value={guardianName}
+                        onChange={(e) => setGuardianName(e.target.value)}
+                        placeholder="Full name of parent or guardian"
+                        className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="prg-parent-email"
+                        className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
+                      >
+                        Parent / Guardian Email
+                      </label>
+                      <input
+                        id="prg-parent-email"
+                        type="email"
+                        required
+                        value={parentEmail}
+                        onChange={(e) => setParentEmail(e.target.value)}
+                        placeholder="parent@example.com"
+                        className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
+                      />
+                    </div>
+
+                    <label className="flex items-start gap-3 p-3 rounded-xl bg-[#0e1935]/90 border border-[#ceb888]/25 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={guardianConsent}
+                        onChange={(e) => setGuardianConsent(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 accent-[#800000] rounded shrink-0"
+                      />
+                      <span className="text-xs text-slate-200 leading-relaxed">
+                        <span className="text-[#ceb888] font-bold">Required:</span> I confirm that my parent or legal guardian has granted permission for Apex Sports to process my coaching, assessment, and video data under POPIA.
+                      </span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={onboardingBusy}
+                disabled={
+                  onboardingBusy ||
+                  !popiaConsent ||
+                  (age !== '' &&
+                    Number(age) > 0 &&
+                    Number(age) < 18 &&
+                    (!guardianName.trim() || !parentEmail.trim() || !guardianConsent))
+                }
                 className="w-full mt-2 py-3.5 px-4 rounded-xl bg-[#800000] border border-[#ceb888]/45 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#9b1c1c] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-[#800000]/25"
               >
                 {onboardingBusy ? (
@@ -809,6 +1017,105 @@ const PrgPortal: React.FC = () => {
                 ) : (
                   <>
                     <span>Continue to SPAT Assessment</span>
+                    <ArrowRight className="w-4 h-4 text-[#ceb888]" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- STATE 3B: Existing Profile Missing POPIA / Age / Minor Guardian Consent ---
+  if (profileNeedsPopiaConsent(profile)) {
+    const consentState: PopiaConsentState = {
+      age,
+      popiaConsent,
+      videoAnalysisConsent,
+      guardianName,
+      parentEmail,
+      guardianConsent,
+    };
+    const consentValid = isPopiaConsentValid(consentState, { requireAge: true });
+
+    return (
+      <div className={`min-h-screen ${prgPageBg} flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden`}>
+        <div className="w-full max-w-md relative z-10">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3">
+              {renderBrandMark('w-9 h-9')}
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-[#ceb888]">
+                  PRG HP Camp Portal
+                </p>
+                <p className="text-xs text-slate-300 truncate max-w-[200px]">
+                  {session.user.email}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162447] border border-[#ceb888]/25 text-xs text-slate-200 hover:text-white hover:border-[#ceb888] transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+
+          <div className="bg-[#162447]/90 backdrop-blur-md border border-[#ceb888]/25 rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div className="mb-5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0e1935] border border-[#ceb888]/30 text-[10px] font-mono uppercase tracking-widest text-[#ceb888] mb-3">
+                <ShieldCheck className="w-3 h-3" />
+                POPIA Compliance Update
+              </div>
+              <h1 className="text-2xl font-black tracking-tight text-white">
+                Confirm Your Consent
+              </h1>
+              <p className="text-sm text-slate-300 mt-1">
+                Before continuing to your portal, please confirm your age and POPIA data consent.
+              </p>
+            </div>
+
+            {onboardingError && (
+              <div className="mb-5 p-3.5 rounded-xl bg-[#2a121b] border border-[#800000] flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-[#ceb888] shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-100 leading-relaxed">{onboardingError}</p>
+              </div>
+            )}
+
+            <form onSubmit={handleExistingConsentSubmit} className="space-y-4">
+              <PopiaConsentFields
+                value={consentState}
+                onChange={(next) => {
+                  setAge(next.age);
+                  setPopiaConsent(next.popiaConsent);
+                  setVideoAnalysisConsent(next.videoAnalysisConsent);
+                  setGuardianName(next.guardianName);
+                  setParentEmail(next.parentEmail);
+                  setGuardianConsent(next.guardianConsent);
+                }}
+                showAgeInput
+                showVideoConsent
+                theme="prg"
+                idPrefix="prg-existing"
+              />
+
+              <button
+                type="submit"
+                disabled={onboardingBusy || !consentValid}
+                className="w-full mt-2 py-3.5 px-4 rounded-xl bg-[#800000] border border-[#ceb888]/45 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#9b1c1c] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-[#800000]/25"
+              >
+                {onboardingBusy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Saving Consent...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Save &amp; Continue to Portal</span>
                     <ArrowRight className="w-4 h-4 text-[#ceb888]" />
                   </>
                 )}
@@ -873,30 +1180,30 @@ const PrgPortal: React.FC = () => {
 
         {/* Navigation Tabs */}
         <div className="max-w-5xl mx-auto px-4 sm:px-6 border-t border-[#ceb888]/15">
-          <div className="flex gap-2 py-2.5">
+          <div className="flex gap-2 py-2.5 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('spat')}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all ${
                 activeTab === 'spat'
                   ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
                   : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white hover:border-[#ceb888]/40'
               }`}
             >
               <Activity className="w-4 h-4" />
-              <span>SPAT Assessment</span>
+              <span>SPAT</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all ${
                 activeTab === 'history'
                   ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
                   : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white hover:border-[#ceb888]/40'
               }`}
             >
               <History className="w-4 h-4" />
-              <span>Saved History</span>
+              <span>History</span>
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
                   activeTab === 'history'
@@ -906,6 +1213,18 @@ const PrgPortal: React.FC = () => {
               >
                 {assessments.length}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('videolab')}
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all ${
+                activeTab === 'videolab'
+                  ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
+                  : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white hover:border-[#ceb888]/40'
+              }`}
+            >
+              <Video className="w-4 h-4" />
+              <span>Video Lab</span>
             </button>
           </div>
         </div>
@@ -924,6 +1243,17 @@ const PrgPortal: React.FC = () => {
               setActiveTab('history');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+          />
+        ) : activeTab === 'videolab' ? (
+          <PrivateVideoLab
+            athleteId={session.user.id}
+            prgTheme
+            initialVideoConsent={profile.video_analysis_consent}
+            onConsentUpdated={(consented) =>
+              setProfile((prev) =>
+                prev ? { ...prev, video_analysis_consent: consented } : prev
+              )
+            }
           />
         ) : (
           <div className="space-y-6">

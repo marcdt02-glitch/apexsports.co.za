@@ -24,6 +24,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { AdminDashboard } from './pages/Portal/AdminDashboard';
 import { ApexAgent } from './components/ApexAI/ApexAgent';
 import PrgPortal from './pages/PrgPortal';
+import Privacy from './pages/Privacy';
 
 // Wrapper to handle scroll to top on route change
 const ScrollToTop = () => {
@@ -41,7 +42,8 @@ const InnerLayout: React.FC = () => {
   // Hide Navbar/Footer on Dashboard routes (e.g. /portal/123, /portal/team) and the PRG HP Camp Portal (/prg)
   const isDashboard = /^\/portal\/.+/.test(location.pathname);
   const isPrgPortal = location.pathname === '/prg' || location.pathname.startsWith('/prg/');
-  const hideChrome = isDashboard || isPrgPortal;
+  const isMinimalPrivacy = location.pathname === '/privacy';
+  const hideChrome = isDashboard || isPrgPortal || isMinimalPrivacy;
 
   return (
     <div className="flex flex-col min-h-screen bg-transparent text-white font-sans antialiased selection:bg-white selection:text-black">
@@ -55,6 +57,7 @@ const InnerLayout: React.FC = () => {
           <Route path="/apex-lab" element={<ApexLab />} />
           <Route path="/booking-policy" element={<BookingPolicy />} />
           <Route path="/privacy-policy" element={<ApexPrivacy />} />
+          <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<TermsOfService />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/services" element={<Services />} />
@@ -71,7 +74,7 @@ const InnerLayout: React.FC = () => {
         </Routes>
       </main>
       {!hideChrome && <Footer />}
-      {!isPrgPortal && <ApexAgent />}
+      {!isPrgPortal && !isMinimalPrivacy && <ApexAgent />}
     </div>
   );
 };

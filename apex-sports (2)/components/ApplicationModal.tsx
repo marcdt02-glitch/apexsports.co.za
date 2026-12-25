@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { X, Send, CheckCircle } from 'lucide-react';
+import { X, Send, CheckCircle, AlertCircle } from 'lucide-react';
+import {
+    PopiaConsentFields,
+    PopiaConsentState,
+    INITIAL_POPIA_CONSENT,
+    isPopiaConsentValid,
+    validatePopiaConsent,
+    isMinorAge,
+} from './PopiaConsentFields';
 
 interface ApplicationModalProps {
     isOpen: boolean;
@@ -15,33 +23,47 @@ export const ApplicationModal: React.FC<ApplicationModalProps> = ({ isOpen, onCl
         sport: '',
         packages: ''
     });
+    const [consent, setConsent] = useState<PopiaConsentState>(INITIAL_POPIA_CONSENT);
+    const [formError, setFormError] = useState<string | null>(null);
 
     if (!isOpen) return null;
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        setFormError(null);
+        const validationErr = validatePopiaConsent(consent, { requireAge: true });
+        if (validationErr) {
+            setFormError(validationErr);
+            return;
+        }
         setStep('success');
     };
 
     const handleConfirm = () => {
+        const minor = isMinorAge(consent.age);
+        const guardianLine = minor
+            ? `%0D%0A6. Parent/Guardian: ${encodeURIComponent(consent.guardianName.trim())} (${encodeURIComponent(consent.parentEmail.trim())}) - Guardian Consent Confirmed`
+            : '';
         // Construct Mailto
         const subject = `Application for ${tierName}`;
-        const body = `Hi Marc,%0D%0A%0D%0AI would like to apply for the ${tierName}.%0D%0A%0D%0AHere are my details:%0D%0A1. Primary Goal: ${formData.goal}%0D%0A2. Commitment: ${formData.hours} hours/week%0D%0A3. Sport & Level: ${formData.sport}%0D%0A4. Interested Packages: ${formData.packages}%0D%0A%0D%0ALooking forward to hearing from you.`;
+        const body = `Hi Marc,%0D%0A%0D%0AI would like to apply for the ${tierName}.%0D%0A%0D%0AHere are my details:%0D%0A1. Primary Goal: ${encodeURIComponent(formData.goal)}%0D%0A2. Commitment: ${encodeURIComponent(formData.hours)} hours/week%0D%0A3. Sport & Level: ${encodeURIComponent(formData.sport)}%0D%0A4. Interested Packages: ${encodeURIComponent(formData.packages)}%0D%0A5. Athlete Age: ${encodeURIComponent(consent.age)}${guardianLine}%0D%0A%0D%0APOPIA Consent: Confirmed (${encodeURIComponent(new Date().toISOString())})%0D%0AVideo Analysis Consent: ${consent.videoAnalysisConsent ? 'Yes' : 'No'}%0D%0A%0D%0ALooking forward to hearing from you.`;
 
-        window.location.href = `mailto:admin@apexsports.co.za?subject=${subject}&body=${body}`;
+        window.location.href = `mailto:admin@apexsports.co.za?subject=${encodeURIComponent(subject)}&body=${body}`;
         onClose();
         // Reset after close
         setTimeout(() => {
             setStep('form');
             setFormData({ goal: '', hours: '', sport: '', packages: '' });
+            setConsent(INITIAL_POPIA_CONSENT);
+            setFormError(null);
         }, 500);
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
             <div className="absolute inset-0 bg-black/90 backdrop-blur-sm" onClick={onClose}></div>
 
-            <div className="relative z-10 bg-neutral-900 border border-neutral-800 w-full max-w-md rounded-2xl p-6 shadow-2xl animate-fade-in-up">
+            <div className="relative z-10 bg-neutral-900 border border-neutral-800 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl animate-fade-in-up">
                 <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-white">
                     <X className="w-5 h-5" />
                 </button>
@@ -114,9 +136,26 @@ export const ApplicationModal: React.FC<ApplicationModalProps> = ({ isOpen, onCl
                                 />
                             </div>
 
+                            {formError && (
+                                <div className="p-3 rounded-xl bg-neutral-950 border border-white/25 flex items-start gap-2.5 text-xs text-neutral-200">
+                                    <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                                    <span>{formError}</span>
+                                </div>
+                            )}
+
+                            <PopiaConsentFields
+                                value={consent}
+                                onChange={setConsent}
+                                showAgeInput
+                                showVideoConsent
+                                theme="dark"
+                                idPrefix="application-modal"
+                            />
+
                             <button
                                 type="submit"
-                                className="w-full bg-white text-black font-bold py-4 rounded-xl hover:bg-gray-200 transition-colors flex items-center justify-center gap-2 mt-2"
+                                disabled={!isPopiaConsentValid(consent, { requireAge: true })}
+                                className="w-full bg-white text-black font-bold py-4 rounded-xl hover:bg-gray-200 transition-colors flex items-center justify-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 Review Application <Send className="w-4 h-4" />
                             </button>
