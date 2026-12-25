@@ -49,7 +49,8 @@ const normalizeAnonKey = (raw?: string): string => {
 };
 
 const normalizedUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
-const supabaseAnonKey = normalizeAnonKey(import.meta.env.VITE_SUPABASE_ANON_KEY);
+export const supabaseUrl = normalizedUrl.url || '';
+export const supabaseAnonKey = normalizeAnonKey(import.meta.env.VITE_SUPABASE_ANON_KEY);
 
 export const supabaseConfigError: string | null =
   normalizedUrl.error ||

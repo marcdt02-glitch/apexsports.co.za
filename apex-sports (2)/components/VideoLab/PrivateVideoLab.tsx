@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import * as tus from 'tus-js-client';
 import {
   UploadCloud,
   Video,
@@ -16,7 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { supabase, VideoAnalysisRecord, AthleteProfile } from '../../lib/supabase';
+import {
+  supabase,
+  supabaseUrl,
+  supabaseAnonKey,
+  VideoAnalysisRecord,
+  AthleteProfile,
+} from '../../lib/supabase';
 import {
   PopiaConsentFields,
   PopiaConsentState,
@@ -28,6 +35,7 @@ import {
 } from '../PopiaConsentFields';
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+const TUS_CHUNK_SIZE_BYTES = 6 * 1024 * 1024; // 6 MB chunks (required by Supabase TUS)
 const ALLOWED_MIME_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
 const ALLOWED_EXTENSIONS = /\.(mp4|mov|webm)$/i;
 const STORAGE_BUCKET = 'athlete-videos';
@@ -120,6 +128,8 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
   const [customAssessment, setCustomAssessment] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [bytesUploaded, setBytesUploaded] = useState<number>(0);
+  const [bytesTotal, setBytesTotal] = useState<number>(0);
   const [uploadStage, setUploadStage] = useState<string>('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
@@ -129,6 +139,15 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeTusUploadRef = useRef<tus.Upload | null>(null);
+
+  // Abort any in-flight TUS upload if component unmounts
+  useEffect(() => {
+    return () => {
+      activeTusUploadRef.current?.abort();
+      activeTusUploadRef.current = null;
+    };
+  }, []);
 
   // Resolve authenticated Supabase user & video consent
   useEffect(() => {
@@ -353,18 +372,28 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
     setUploading(true);
     setUploadError(null);
     setUploadSuccess(null);
-    setUploadProgress(15);
-    setUploadStage('Uploading video to private vault...');
+    setUploadProgress(0);
+    setBytesUploaded(0);
+    setBytesTotal(selectedFile.size);
+    setUploadStage('Uploading in 6 MB resumable chunks...');
 
     const sanitized = sanitizeFileName(selectedFile.name);
     const storagePath = `${resolvedUserId}/${Date.now()}-${sanitized}`;
 
-    // Smooth visual progress ramp while Supabase upload runs
-    const progressTimer = window.setInterval(() => {
-      setUploadProgress((prev) => (prev < 82 ? prev + 7 : prev));
-    }, 350);
-
     try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session?.access_token) {
+        throw new Error('Your session has expired. Please sign in again to upload videos.');
+      }
+
+      if (!supabaseUrl) {
+        throw new Error('Supabase URL is not configured.');
+      }
+
       const contentType =
         selectedFile.type && ALLOWED_MIME_TYPES.has(selectedFile.type)
           ? selectedFile.type
@@ -374,21 +403,59 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
           ? 'video/webm'
           : 'video/mp4';
 
-      const { error: storageError } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(storagePath, selectedFile, {
-          contentType,
-          cacheControl: '3600',
-          upsert: false,
+      const resumableEndpoint = `${supabaseUrl.replace(/\/+$/, '')}/storage/v1/upload/resumable`;
+
+      await new Promise<void>((resolve, reject) => {
+        const upload = new tus.Upload(selectedFile, {
+          endpoint: resumableEndpoint,
+          retryDelays: [0, 3000, 5000, 10000, 20000],
+          headers: {
+            authorization: `Bearer ${session.access_token}`,
+            apikey: supabaseAnonKey,
+            'x-upsert': 'false',
+          },
+          uploadDataDuringCreation: true,
+          removeFingerprintOnSuccess: true,
+          metadata: {
+            bucketName: STORAGE_BUCKET,
+            objectName: storagePath,
+            contentType,
+            cacheControl: '3600',
+          },
+          chunkSize: TUS_CHUNK_SIZE_BYTES,
+          onError: (err) => {
+            activeTusUploadRef.current = null;
+            reject(err);
+          },
+          onProgress: (uploaded, total) => {
+            setBytesUploaded(uploaded);
+            setBytesTotal(total);
+            const pct = total > 0 ? Math.min(100, Math.round((uploaded / total) * 100)) : 0;
+            setUploadProgress(pct);
+          },
+          onSuccess: () => {
+            activeTusUploadRef.current = null;
+            setBytesUploaded(selectedFile.size);
+            setBytesTotal(selectedFile.size);
+            setUploadProgress(100);
+            resolve();
+          },
         });
 
-      window.clearInterval(progressTimer);
+        activeTusUploadRef.current = upload;
+        upload
+          .findPreviousUploads()
+          .then((previousUploads) => {
+            if (previousUploads.length > 0) {
+              upload.resumeFromPreviousUpload(previousUploads[0]);
+            }
+            upload.start();
+          })
+          .catch(() => {
+            upload.start();
+          });
+      });
 
-      if (storageError) {
-        throw storageError;
-      }
-
-      setUploadProgress(90);
       setUploadStage('Saving video analysis record...');
 
       const { data: insertedRow, error: dbError } = await supabase
@@ -429,17 +496,19 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
       setTitle('');
       setCustomAssessment('');
       if (fileInputRef.current) fileInputRef.current.value = '';
-      setUploadSuccess(`"${newRecord.title}" uploaded securely to your private Video Lab.`);
+      setUploadSuccess(`"${newRecord.title}" uploaded securely in full native quality.`);
     } catch (err: any) {
-      window.clearInterval(progressTimer);
+      activeTusUploadRef.current = null;
       console.error('Video upload failed:', err);
       setUploadError(err?.message || 'Video upload failed. Please try again.');
     } finally {
       setUploading(false);
       setTimeout(() => {
         setUploadProgress(0);
+        setBytesUploaded(0);
+        setBytesTotal(0);
         setUploadStage('');
-      }, 800);
+      }, 900);
     }
   };
 
@@ -605,12 +674,15 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
           onSubmit={handleUpload}
           className={`${cardSurface} border rounded-3xl p-5 sm:p-6 space-y-5`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="space-y-2">
             <div>
               <h3 className="text-base font-bold text-white">Upload Analysis Clip</h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                MP4, MOV (QuickTime), or WebM &middot; up to 50 MB
+                Native MP4, MOV (QuickTime), or WebM &middot; up to 50 MB &middot; 6 MB resumable chunks
               </p>
+            </div>
+            <div className="px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/15 text-xs text-slate-200 leading-relaxed">
+              <strong className="text-white">Recording Tip:</strong> Record <span className="text-white font-semibold">15&ndash;30 second clips in 1080p</span> for the fastest uploads and clearest markerless screening quality. Native resolution is preserved without lossy compression.
             </div>
           </div>
 
@@ -775,19 +847,22 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
             </div>
           )}
 
-          {/* Upload Progress Bar */}
+          {/* Monochrome Real-Time Resumable Progress Bar */}
           {uploading && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono text-slate-300">
-                <span className="flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#ceb888]" />
+            <div className="p-4 rounded-2xl bg-black border border-neutral-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <span className="flex items-center gap-2 text-white">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                   {uploadStage || 'Uploading...'}
                 </span>
-                <span>{uploadProgress}%</span>
+                <span className="text-neutral-300">
+                  {formatBytes(bytesUploaded)} / {formatBytes(bytesTotal || selectedFile?.size || 0)} &middot;{' '}
+                  <strong className="text-white">{uploadProgress}%</strong>
+                </span>
               </div>
-              <div className="h-2 rounded-full bg-[#0e1935] border border-[#ceb888]/20 overflow-hidden">
+              <div className="h-2.5 rounded-full bg-neutral-900 border border-neutral-700 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-[#800000] to-[#ceb888] transition-all duration-300"
+                  className="h-full bg-white transition-all duration-200"
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
