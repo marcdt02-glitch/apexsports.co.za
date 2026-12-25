@@ -657,14 +657,15 @@ const AthleteDashboard: React.FC = () => {
         <div className="space-y-12 animate-fade-in pb-20">
             {/* Header / Instructional Video (Deion Sanders) */}
             <div className={`${isPurePrg ? 'bg-[#162447]/90 border border-[#ceb888]/25' : 'bg-neutral-900 border border-neutral-800'} rounded-3xl overflow-hidden shadow-2xl`}>
-                <div className="aspect-video w-full bg-transparent relative flex items-center justify-center group">
+                <div className="aspect-video w-full overflow-hidden rounded-lg bg-black relative">
                     <iframe
-                        className="w-full h-full object-cover"
-                        src="https://www.youtube.com/embed/Q8YfGJwoTD8?rel=0&modestbranding=1"
-                        title="Deion Sanders Inspiration"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        className="w-full h-full border-0"
+                        src="https://www.youtube-nocookie.com/embed/Y4TMQVYiIKk?rel=0&modestbranding=1"
+                        title="Deion Sanders High-Performance Mindset"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         allowFullScreen
-                    ></iframe>
+                        loading="lazy"
+                    />
                 </div>
                 <div className="p-8 text-center bg-transparent">
                     <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">THE JOURNEY STARTS HERE</h2>
