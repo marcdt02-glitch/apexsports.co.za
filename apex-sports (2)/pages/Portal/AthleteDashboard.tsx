@@ -1192,14 +1192,16 @@ const AthleteDashboard: React.FC = () => {
                                         </div>
                                     </div>
                                     <div className="relative flex-shrink-0">
-                                        <div className="absolute -inset-2 bg-gradient-to-r from-red-600 to-blue-600 rounded-full opacity-20 blur-lg animate-pulse"></div>
-                                        <div className="relative w-12 h-12 bg-transparent rounded-full flex items-center justify-center border-2 border-white/10 shadow-2xl">
-                                            {athlete.membershipType === 'PRG' && athlete.productTier !== 'Apex' && (!athlete.package || !athlete.package.includes('Apex')) ? (
-                                                <img src="/images/prg-logo.png" alt="PRG" className="w-10 h-10 object-contain" />
-                                            ) : (
+                                        <div className={`absolute -inset-2 rounded-full opacity-25 blur-lg animate-pulse ${isPurePrg ? 'bg-gradient-to-r from-[#800000] to-[#ceb888]' : 'bg-gradient-to-r from-red-600 to-blue-600'}`}></div>
+                                        {athlete.membershipType === 'PRG' && athlete.productTier !== 'Apex' && (!athlete.package || !athlete.package.includes('Apex')) ? (
+                                            <div className="relative w-12 h-12 bg-white rounded-full overflow-hidden flex items-center justify-center border-2 border-[#ceb888]/70 shadow-2xl p-1">
+                                                <img src="/images/prg-logo.png" alt="PRG" className="w-full h-full object-contain" />
+                                            </div>
+                                        ) : (
+                                            <div className="relative w-12 h-12 bg-transparent rounded-full overflow-hidden flex items-center justify-center border-2 border-white/10 shadow-2xl">
                                                 <img src="/images/logo.png" alt="Apex" className="w-full h-full object-cover rounded-full" />
-                                            )}
-                                        </div>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </div>

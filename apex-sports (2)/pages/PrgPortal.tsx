@@ -399,16 +399,24 @@ const PrgPortal: React.FC = () => {
     navigate(`/portal/${profile.id}`);
   };
 
-  const renderBrandMark = (sizeClass = 'w-10 h-10') =>
+  const renderBrandMark = (sizeClass = 'w-11 h-11') =>
     !logoFailed ? (
-      <img
-        src="/images/logo.png"
-        alt="Apex Sports"
-        onError={() => setLogoFailed(true)}
-        className={`${sizeClass} object-contain`}
-      />
+      <div
+        className={`${sizeClass} rounded-full bg-white overflow-hidden border-2 border-[#ceb888]/70 shadow-lg flex items-center justify-center p-1 shrink-0`}
+      >
+        <img
+          src="/images/prg-logo.png"
+          alt="PRG Logo"
+          onError={() => setLogoFailed(true)}
+          className="w-full h-full object-contain"
+        />
+      </div>
     ) : (
-      <ApexLogo className={`${sizeClass} text-white`} />
+      <div
+        className={`${sizeClass} rounded-full bg-[#162447] overflow-hidden border-2 border-[#ceb888]/70 shadow-lg flex items-center justify-center p-2 shrink-0`}
+      >
+        <ApexLogo className="w-full h-full text-white" />
+      </div>
     );
 
   const prgPageBg =
@@ -445,8 +453,8 @@ const PrgPortal: React.FC = () => {
         <div className="w-full max-w-md relative z-10">
           {/* Header */}
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#162447]/90 border border-[#ceb888]/35 mb-5 shadow-lg shadow-black/30">
-              {renderBrandMark('w-10 h-10')}
+            <div className="inline-flex items-center justify-center mb-5">
+              {renderBrandMark('w-20 h-20')}
             </div>
             <p className="text-[11px] font-mono uppercase tracking-[0.28em] text-[#ceb888] mb-2">
               Apex Sports &middot; Paul Roos Gymnasium
