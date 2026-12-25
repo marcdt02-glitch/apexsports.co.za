@@ -13,6 +13,8 @@ import {
 } from 'recharts';
 import { useData } from '../../context/DataContext';
 import { AthleteData } from '../../utils/dataEngine';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 
 // --- Types ---
 interface TeamMetric extends AthleteData {
@@ -81,17 +83,18 @@ const generateMockTeam = (count: number): TeamMetric[] => {
         motivationHistory: Array.from({ length: 7 }, () => Math.floor(Math.random() * 8) + 2),
 
         // Required Props
+        bodyWeight: 72,
         hipAbductionLeft: 0, hipAbductionRight: 0,
         shoulderInternalRotationLeft: 0, shoulderInternalRotationRight: 0,
         moveHealth: { lastExercises: [] },
         valdProfileId: '',
         paymentStatus: 'Active', waiverStatus: 'Signed',
         groinTimeToMax: 1.2, movementQualityScore: 80, imtpRfd200: 0, peakForceAsymmetry: 0,
-        hamstringQuadLeft: 0, hamstringQuadRight: 0, kneeExtensionLeft: 0, kneeExtensionRight: 0,
+        hamstringQuadLeft: 0, hamstringQuadRight: 0,
         neckExtension: 0, ankleRomLeft: 90, ankleRomRight: 90, shoulderRomLeft: 90, shoulderRomRight: 90,
         adductionStrengthLeft: 0, adductionStrengthRight: 0,
         scoreHamstring: 80, scoreQuad: 80, scoreAdduction: 80, scoreAnkle: 80, scoreShoulder: 80, scoreNeck: 80,
-        sleep: 5, stress: 5, soreness: 5, baselineJump: 40,
+        sleep: 5, baselineJump: 40,
         dailyLoad: 500, acwr: 1.1, s2Duration: 0, scoreReadiness: 80,
     } as TeamMetric));
 };

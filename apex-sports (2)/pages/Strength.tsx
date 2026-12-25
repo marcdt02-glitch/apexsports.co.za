@@ -16,12 +16,12 @@ const Strength: React.FC = () => {
     {
       title: "Performance Testing",
       price: "R1,000",
-      description: "Per session. Objective measurement using Vald technology.",
+      description: "Per session. Objective strength, RFD, and ROM profiling using VALD technology.",
       actions: [
-        { label: "Book Test", onClick: () => handleActionClick("Performance Testing"), priceLabel: "R1,000", primary: true }
+        { label: "Book Now", onClick: () => handleActionClick("Performance Testing (R1,000)"), primary: true }
       ],
       features: [
-        "Vald Dynamometer Strength Testing",
+        "VALD Dynamometer Strength Testing",
         "Rate of Force Development Testing",
         "Range of Motion Screening",
         "Detailed Performance Report",
@@ -30,33 +30,30 @@ const Strength: React.FC = () => {
     },
     {
       title: "12-Week General Program",
-      price: "R500 / month",
-      description: "3-Month Commitment. Or R1,500 Once-off.",
+      price: "R1,500",
+      description: "Once-off (or R500 / month over 3 months). Delivered on BridgeAthletic.",
       actions: [
-        { label: "Subscribe", onClick: () => handleActionClick("12-Week General Program (Monthly)"), priceLabel: "R500/mo", primary: true },
-        { label: "Buy Once-off", onClick: () => handleActionClick("12-Week General Program (Once-off)"), priceLabel: "R1,500", primary: false }
+        { label: "Book Now", onClick: () => handleActionClick("12-Week General Program (R1,500 / R500pm)"), primary: true }
       ],
       features: [
         "12-Week Training Cycle",
-        "BridgeAthletic App Access",
+        "Remote S&C on BridgeAthletic",
         "Video Demonstrations",
         "General Conditioning Focus"
       ]
     },
     {
-      title: "Specific S&C",
-      price: "R1,500 / month",
-      description: "12-Month Commitment. Or R15,000 Once-off.",
+      title: "Apex Lab Package",
+      price: "Once-off / Yearly",
+      description: "All-in-one digital access: Video Lab + Mental + SPAT.",
       actions: [
-        { label: "Subscribe", onClick: () => handleActionClick("Specific S&C (Monthly)"), priceLabel: "R1,500/mo", primary: true },
-        { label: "Buy Annual", onClick: () => handleActionClick("Specific S&C (Annual)"), priceLabel: "R15,000", primary: false }
+        { label: "Enquire Now", onClick: () => handleActionClick("Apex Lab Package (Video Lab + Mental + SPAT)"), primary: true }
       ],
       features: [
-        "Annual Periodization Plan",
-        "Tailored to Testing Data",
-        "BridgeAthletic App Access",
-        "Specific Adaptation Focus",
-        "Advanced Load Management"
+        "Private Video Lab & Frame Analyzer",
+        "SPAT Psychological Assessment & History",
+        "Goal Setting & Pre-Match Routines",
+        "Tactical & Mental Performance Hub"
       ]
     },
     {
@@ -65,14 +62,13 @@ const Strength: React.FC = () => {
       badge: "Hockey Goalkeepers Only • Limited to 5 Spots",
       description: <><strong>Save 10% if paid up front</strong> (R18,900 / year vs R21,000).</>,
       actions: [
-        { label: "Apply Monthly", onClick: () => handleActionClick("Apex Membership (Monthly - R1,750/mo)"), priceLabel: "R1,750/mo", primary: true },
-        { label: "Pay Upfront (-10%)", onClick: () => handleActionClick("Apex Membership (Upfront - Save 10%)"), priceLabel: "R18,900/yr", primary: false }
+        { label: "Apply for Apex Membership", onClick: () => handleActionClick("Apex Membership (R1,750/month)"), primary: true }
       ],
       features: [
         "Quarterly strength testing",
-        "Remote Strength & Conditioning on BridgeAthletic",
+        "Remote S&C on BridgeAthletic",
         "Quarterly remote mentorship meetings",
-        "Dedicated WhatsApp group (video feedback, questions, queries & mentorship)",
+        "Dedicated WhatsApp group (video feedback, Q&A & mentorship)",
         "SPAT psychological assessment included",
         "Training Load (TL) monitoring on the app",
         "33% off coaching hours (R400/hour)",
@@ -130,12 +126,11 @@ const Strength: React.FC = () => {
 
             {/* Vald Hub Preview */}
             <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden group hover:border-white/30 transition-all">
-              <div className="h-64 bg-neutral-800 relative overflow-hidden">
-                {/* Placeholder for Vald Hub UI */}
+              <div className="aspect-[16/10] w-full bg-neutral-950 relative overflow-hidden">
                 <img
                   src="/images/vald-hub-new.png"
                   alt="Vald Hub Dashboard"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                   <div className="bg-black/80 backdrop-blur-sm p-4 rounded-xl border border-gray-700 flex items-center gap-3">
@@ -154,11 +149,11 @@ const Strength: React.FC = () => {
 
             {/* BridgeAthletic App Preview */}
             <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden group hover:border-white/30 transition-all">
-              <div className="h-64 bg-neutral-800 relative overflow-hidden">
+              <div className="aspect-[16/10] w-full bg-neutral-950 relative overflow-hidden">
                 <img
                   src="/images/move-health-new.png"
                   alt="BridgeAthletic App Interface"
-                  className="w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-500"
+                  className="w-full h-full object-cover object-center opacity-80 group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                   <div className="bg-black/80 backdrop-blur-sm p-4 rounded-xl border border-gray-700 flex items-center gap-3">

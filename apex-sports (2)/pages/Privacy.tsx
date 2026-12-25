@@ -47,7 +47,7 @@ const Privacy: React.FC = () => {
             </div>
             <p className="text-sm text-neutral-300 leading-relaxed">
               All athlete profiles, SPAT mental performance assessments, and portal records are hosted on{' '}
-              <span className="text-white font-semibold">Supabase (EU-West)</span> with TLS encryption in transit and AES-256 encryption at rest. Database Row-Level Security (RLS) ensures each athlete can only access their own records.
+              <span className="text-white font-semibold">Supabase (eu-west-1)</span> with TLS encryption in transit and AES-256 encryption at rest. Database Row-Level Security (RLS) ensures each athlete can only access their own records.
             </p>
             <p className="text-sm text-neutral-400 leading-relaxed">
               We never sell, rent, or share athlete personal or performance data with third-party advertisers or external brokers.

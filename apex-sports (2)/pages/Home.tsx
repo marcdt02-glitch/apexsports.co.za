@@ -58,43 +58,37 @@ const Home: React.FC = () => {
           {/* Background Removed as per request */}
         </div>
 
-        <div className="relative z-20 max-w-5xl mx-auto text-center space-y-2 animate-fade-in-up pt-40 md:pt-48 pb-20">
+        <div className="relative z-20 max-w-5xl mx-auto text-center space-y-4 animate-fade-in-up pt-36 md:pt-44 pb-20">
+          <p className="text-xs font-mono uppercase tracking-[0.28em] text-neutral-400">
+            Biomechanics &middot; Sports Science &middot; Human Performance
+          </p>
           <h1 className="text-5xl md:text-7xl font-bold font-sans text-white mb-2 tracking-tight drop-shadow-2xl uppercase">
             Apex Sports
           </h1>
 
-          <div className="mb-10 relative group flex justify-center">
+          <div className="mb-8 relative group flex justify-center">
             <div className="absolute inset-0 bg-white/5 blur-3xl -z-10 rounded-full opacity-0 group-hover:opacity-30 transition-opacity duration-500"></div>
             <img
               src="/images/logo.png"
               alt="Apex Sports Logo"
-              className="w-40 h-40 md:w-56 md:h-56 object-contain drop-shadow-2xl animate-pulse-slow mix-blend-lighten"
+              className="w-36 h-36 md:w-48 md:h-48 object-contain drop-shadow-2xl animate-pulse-slow mix-blend-lighten"
             />
           </div>
 
-          <h2 className="text-3xl md:text-4xl font-bold italic font-sans text-white tracking-wide drop-shadow-lg uppercase">
-            What's next
+          <h2 className="text-2xl md:text-4xl font-bold italic font-sans text-white tracking-wide drop-shadow-lg uppercase">
+            Objective Data. Measurable Performance.
           </h2>
+          <p className="text-neutral-400 text-sm md:text-base max-w-2xl mx-auto pt-1">
+            Biomechanical screening, evidence-based strength &amp; conditioning, and applied sports psychology for individual athletes, schools, and high-performance academies.
+          </p>
 
-          <div className="flex flex-col md:flex-row items-center justify-center gap-6 pt-8">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-6">
             <Link
               to="/services"
-              className="group relative bg-white text-black px-8 py-4 rounded-full font-black uppercase tracking-wider overflow-hidden hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(255,255,255,0.3)]"
+              className="group relative bg-white text-black px-8 py-4 rounded-full font-black uppercase tracking-wider overflow-hidden hover:bg-neutral-200 transition-all duration-300 shadow-[0_0_30px_rgba(255,255,255,0.2)]"
             >
-              <span className="relative z-10 flex items-center gap-2">
-                Start Your Journey <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-              </span>
-              <div className="absolute inset-0 bg-gray-200 translate-y-full group-hover:translate-y-0 transition-transform duration-300"></div>
-            </Link>
-
-            <Link
-              to="/apex-lab"
-              className="group relative px-8 py-4 rounded-full font-bold uppercase tracking-wider text-white border border-blue-500/50 hover:border-blue-400 bg-black/50 backdrop-blur-md overflow-hidden transition-all hover:shadow-[0_0_20px_rgba(59,130,246,0.5)]"
-            >
-              <div className="absolute inset-0 bg-gradient-to-r from-blue-600/20 to-purple-600/20 translate-y-full group-hover:translate-y-0 transition-transform duration-500"></div>
-              <span className="relative z-10 flex items-center gap-2 text-blue-100 group-hover:text-white transition-colors">
-                <Zap className="w-5 h-5 text-blue-400 group-hover:text-yellow-400 transition-colors" />
-                Enter The Lab
+              <span className="relative z-10 flex items-center gap-2 text-sm">
+                Explore Offers <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </span>
             </Link>
           </div>

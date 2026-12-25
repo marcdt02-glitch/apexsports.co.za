@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, MessageCircle, Mail, UserPlus } from 'lucide-react';
+import { Menu, X, LogIn } from 'lucide-react';
 
 const Navbar: React.FC = () => {
     const [isOpen, setIsOpen] = useState(false);
@@ -8,7 +8,7 @@ const Navbar: React.FC = () => {
 
     const toggleMenu = () => setIsOpen(!isOpen);
 
-    /* Split links for layout balance */
+    /* Split links for clean visual balance */
     const leftLinks = [
         { name: 'Home', path: '/' },
         { name: 'Strength & Conditioning', path: '/strength' },
@@ -18,25 +18,25 @@ const Navbar: React.FC = () => {
 
     const rightLinks = [
         { name: 'Apex Lab', path: '/apex-lab' },
-        { name: 'Services Hub', path: '/services' },
+        { name: 'Offers', path: '/services' },
     ];
 
     const isActive = (path: string) => location.pathname === path;
 
     return (
-        <nav className="fixed w-full z-50 bg-black/95 backdrop-blur-sm border-b border-gray-800">
+        <nav className="fixed w-full z-50 bg-black/95 backdrop-blur-sm border-b border-neutral-800">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex items-center justify-between h-24 relative">
 
                     {/* Desktop Navigation (Left) */}
-                    <div className="hidden xl:flex items-center gap-4 flex-1 justify-start pl-4">
+                    <div className="hidden xl:flex items-center gap-3 flex-1 justify-start">
                         {leftLinks.map((link) => (
                             <Link
                                 key={link.name}
                                 to={link.path}
                                 className={`px-3 py-2 rounded-md text-sm font-medium transition-all duration-200 ${isActive(link.path)
-                                    ? 'text-white bg-gray-800'
-                                    : 'text-gray-300 hover:text-white hover:bg-gray-800'
+                                    ? 'text-white bg-neutral-800'
+                                    : 'text-neutral-300 hover:text-white hover:bg-neutral-900'
                                     }`}
                             >
                                 {link.name}
@@ -54,8 +54,10 @@ const Navbar: React.FC = () => {
                     {/* Mobile Menu Button */}
                     <div className="flex xl:hidden absolute left-4">
                         <button
+                            type="button"
                             onClick={toggleMenu}
-                            className="inline-flex items-center justify-center p-2 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 focus:outline-none"
+                            aria-label={isOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                            className="inline-flex items-center justify-center p-2 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 focus:outline-none"
                         >
                             {isOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
                         </button>
@@ -65,14 +67,14 @@ const Navbar: React.FC = () => {
                     <div className="flex items-center gap-4 flex-1 justify-end">
 
                         {/* Desktop Navigation (Right Split) */}
-                        <div className="hidden xl:flex items-center gap-4 mr-4 border-r border-gray-800 pr-4">
+                        <div className="hidden xl:flex items-center gap-3 mr-3 border-r border-neutral-800 pr-5">
                             {rightLinks.map((link) => (
                                 <Link
                                     key={link.name}
                                     to={link.path}
                                     className={`px-3 py-2 rounded-md text-sm font-medium transition-all duration-200 ${isActive(link.path)
-                                        ? 'text-white bg-gray-800'
-                                        : 'text-gray-300 hover:text-white hover:bg-gray-800'
+                                        ? 'text-white bg-neutral-800'
+                                        : 'text-neutral-300 hover:text-white hover:bg-neutral-900'
                                         }`}
                                 >
                                     {link.name}
@@ -80,57 +82,44 @@ const Navbar: React.FC = () => {
                             ))}
                         </div>
 
-                        {/* Desktop Actions */}
-                        <div className="hidden xl:flex items-center gap-3">
-                            {/* Contact Icons */}
-                            <div className="flex items-center gap-4 mr-4 border-r border-gray-800 pr-6">
-                                <a href="https://wa.me/27823788258" target="_blank" rel="noreferrer" className="text-gray-400 hover:text-white transition-colors">
-                                    <MessageCircle className="w-5 h-5" />
-                                </a>
-                                <a href="mailto:performance@apexsports.co.za" className="text-gray-400 hover:text-white transition-colors">
-                                    <Mail className="w-5 h-5" />
-                                </a>
-                            </div>
-
-                            {/* Book Button (Desktop) */}
-                            <div className="hidden xl:block">
-                                <Link to="/portal" className="group relative px-6 py-2 rounded-full flex items-center gap-2 overflow-hidden bg-black border border-neutral-800 hover:border-blue-500/50 transition-all duration-300">
-                                    <div className="absolute inset-0 bg-gradient-to-r from-blue-600/20 to-cyan-500/20 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                    <UserPlus className="w-4 h-4 text-white relative z-10" />
-                                    <span className="text-sm font-bold text-white relative z-10">Apex Lab</span>
-                                    <span className="relative z-10 text-[10px] bg-blue-600/80 text-white px-1.5 py-0.5 rounded font-bold tracking-wider ml-1">BETA</span>
-                                </Link>
-                            </div>
-                        </div>
-
+                        {/* Single Clean Portal Link */}
+                        <Link
+                            to="/prg"
+                            className="px-4 py-2 rounded-full inline-flex items-center gap-2 bg-white text-black hover:bg-neutral-200 text-xs font-bold uppercase tracking-wider transition-colors"
+                        >
+                            <LogIn className="w-3.5 h-3.5" />
+                            <span>Athlete Login</span>
+                        </Link>
                     </div>
                 </div>
             </div>
 
             {/* Mobile menu */}
             {isOpen && (
-                <div className="xl:hidden bg-black border-b border-gray-800 absolute w-full top-24 left-0">
-                    <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+                <div className="xl:hidden bg-black border-b border-neutral-800 absolute w-full top-24 left-0">
+                    <div className="px-4 pt-3 pb-5 space-y-1">
                         {[...leftLinks, ...rightLinks].map((link) => (
                             <Link
                                 key={link.name}
                                 to={link.path}
                                 onClick={() => setIsOpen(false)}
-                                className={`block px-3 py-2 rounded-md text-base font-medium ${isActive(link.path)
-                                    ? 'text-white bg-gray-800'
-                                    : 'text-gray-300 hover:text-white hover:bg-gray-700'
+                                className={`block px-3 py-2.5 rounded-lg text-base font-medium ${isActive(link.path)
+                                    ? 'text-white bg-neutral-800'
+                                    : 'text-neutral-300 hover:text-white hover:bg-neutral-900'
                                     }`}
                             >
                                 {link.name}
                             </Link>
                         ))}
 
-                        <div className="mt-4 pt-4 border-t border-gray-700 space-y-3">
-                            <Link to="/portal" className="w-full relative overflow-hidden bg-black border border-neutral-800 px-4 py-3 rounded-xl font-bold flex items-center justify-center gap-3 group">
-                                <div className="absolute inset-0 bg-gradient-to-r from-blue-600/20 to-cyan-500/20 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                <UserPlus className="w-4 h-4 text-white relative z-10" />
-                                <span className="text-white relative z-10">Apex Lab</span>
-                                <span className="relative z-10 text-[10px] bg-blue-600 text-white px-1.5 py-0.5 rounded font-black tracking-wider ml-1">BETA</span>
+                        <div className="mt-4 pt-4 border-t border-neutral-800">
+                            <Link
+                                to="/prg"
+                                onClick={() => setIsOpen(false)}
+                                className="w-full bg-white text-black hover:bg-neutral-200 px-4 py-3 rounded-xl font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                            >
+                                <LogIn className="w-4 h-4" />
+                                <span>Athlete Login / Portal</span>
                             </Link>
                         </div>
                     </div>

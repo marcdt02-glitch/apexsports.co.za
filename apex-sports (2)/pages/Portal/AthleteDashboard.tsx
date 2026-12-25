@@ -212,6 +212,8 @@ const AthleteDashboard: React.FC = () => {
     const [reviewPin, setReviewPin] = useState('');
     const [editReview, setEditReview] = useState({ score: 0, notes: '' });
     const [isReviewSaving, setIsReviewSaving] = useState(false);
+    const [showReviewModal, setShowReviewModal] = useState(false);
+    const [isSavingReview, setIsSavingReview] = useState(false);
 
     const handleEnterEditReview = () => {
         const input = prompt("Enter Admin PIN to Edit:");
@@ -1799,7 +1801,7 @@ const AthleteDashboard: React.FC = () => {
                                             {/* Recommendations */}
 
 
-                                            {/* v16.1 MoveHealth Live Feed */}
+                                            {/* v16.1 BridgeAthletic Live Feed */}
                                             <div className="bg-neutral-900/40 border border-neutral-800 p-6 rounded-3xl">
                                                 <div className="flex items-center justify-between mb-4">
                                                     <h3 className="text-xs font-bold uppercase tracking-widest text-gray-500 flex items-center gap-2">

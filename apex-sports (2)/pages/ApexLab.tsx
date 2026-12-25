@@ -31,12 +31,9 @@ const ApexLab: React.FC = () => {
                     </p>
 
                     <div className="flex flex-col md:flex-row items-center justify-center gap-6 pt-8">
-                        <Link to="/services" className="px-8 py-4 rounded-full bg-white text-black font-black uppercase tracking-wider hover:scale-105 transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)]">
-                            Start Your Journey
+                        <Link to="/services" className="px-8 py-4 rounded-full bg-white text-black font-black uppercase tracking-wider hover:bg-neutral-200 transition-all shadow-[0_0_20px_rgba(255,255,255,0.2)]">
+                            View Apex Lab Package
                         </Link>
-                        <a href="#features" className="px-8 py-4 rounded-full border border-white/20 text-white font-bold uppercase tracking-wider hover:bg-white/10 transition-all backdrop-blur-sm">
-                            Explore Features
-                        </a>
                     </div>
                 </div>
             </section>

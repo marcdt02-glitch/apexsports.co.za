@@ -52,14 +52,13 @@ const Mentorship: React.FC = () => {
       badge: "Hockey Goalkeepers Only • Limited to 5 Spots",
       description: <><strong>Save 10% if paid up front</strong> (R18,900 / year vs R21,000).</>,
       actions: [
-        { label: "Apply Monthly", onClick: () => handleActionClick("Apex Membership (Monthly - R1,750/mo)"), priceLabel: "R1,750/mo", primary: true },
-        { label: "Pay Upfront (-10%)", onClick: () => handleActionClick("Apex Membership (Upfront - Save 10%)"), priceLabel: "R18,900/yr", primary: false }
+        { label: "Apply for Apex Membership", onClick: () => handleActionClick("Apex Membership (R1,750/month)"), primary: true }
       ],
       features: [
         "Quarterly strength testing",
-        "Remote Strength & Conditioning on BridgeAthletic",
+        "Remote S&C on BridgeAthletic",
         "Quarterly remote mentorship meetings",
-        "Dedicated WhatsApp group (video feedback, questions, queries & mentorship)",
+        "Dedicated WhatsApp group (video feedback, Q&A & mentorship)",
         "SPAT psychological assessment included",
         "Training Load (TL) monitoring on the app",
         "33% off coaching hours (R400/hour)",

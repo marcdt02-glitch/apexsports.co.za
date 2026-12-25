@@ -55,12 +55,17 @@ const PricingCard: React.FC<PricingCardProps> = ({ title, price, badge, descript
           action.onClick ? (
             <button
               key={idx}
+              type="button"
               onClick={action.onClick}
-              className={`block w-full bg-neutral-800 hover:bg-neutral-700 text-center py-2 rounded text-xs text-gray-300 transition-colors ${!action.priceLabel ? 'font-bold text-white' : ''}`}
+              className={`block w-full text-center py-3 px-4 rounded-xl text-xs uppercase tracking-wider transition-colors ${
+                action.primary || isHighlighted
+                  ? 'bg-white text-black font-black hover:bg-neutral-200'
+                  : 'bg-neutral-800 hover:bg-neutral-700 text-gray-200 font-bold'
+              }`}
             >
               {action.label}
               {action.priceLabel && (
-                <>: <strong className="text-white">{action.priceLabel}</strong></>
+                <>: <strong>{action.priceLabel}</strong></>
               )}
             </button>
           ) : (
@@ -69,11 +74,15 @@ const PricingCard: React.FC<PricingCardProps> = ({ title, price, badge, descript
               href={action.link}
               target="_blank"
               rel="noreferrer"
-              className={`block w-full bg-neutral-800 hover:bg-neutral-700 text-center py-2 rounded text-xs text-gray-300 transition-colors ${!action.priceLabel ? 'font-bold text-white' : ''}`}
+              className={`block w-full text-center py-3 px-4 rounded-xl text-xs uppercase tracking-wider transition-colors ${
+                action.primary || isHighlighted
+                  ? 'bg-white text-black font-black hover:bg-neutral-200'
+                  : 'bg-neutral-800 hover:bg-neutral-700 text-gray-200 font-bold'
+              }`}
             >
               {action.label}
               {action.priceLabel && (
-                <>: <strong className="text-white">{action.priceLabel}</strong></>
+                <>: <strong>{action.priceLabel}</strong></>
               )}
             </a>
           )
