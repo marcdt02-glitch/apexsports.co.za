@@ -4,6 +4,7 @@ import { Check, ExternalLink } from 'lucide-react';
 interface PricingCardProps {
   title: string;
   price?: string;
+  badge?: string;
   description: React.ReactNode;
   features: string[];
   isHighlighted?: boolean;
@@ -16,18 +17,18 @@ interface PricingCardProps {
   }[];
 }
 
-const PricingCard: React.FC<PricingCardProps> = ({ title, price, description, features, isHighlighted = false, actions }) => {
+const PricingCard: React.FC<PricingCardProps> = ({ title, price, badge, description, features, isHighlighted = false, actions }) => {
   return (
     <div className={`relative flex flex-col p-8 rounded-2xl border transition-all duration-300 h-full ${isHighlighted
       ? 'bg-neutral-900 border-white shadow-[0_0_30px_rgba(255,255,255,0.15)] z-10'
       : 'bg-black border-gray-800 hover:border-gray-600'
       }`}>
       {/* Badge */}
-      <div className={`absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 px-4 py-1 rounded-full text-xs font-bold uppercase tracking-widest whitespace-nowrap ${isHighlighted
+      <div className={`absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 px-4 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider text-center max-w-[92%] ${isHighlighted
         ? 'bg-white text-black shadow-lg shadow-white/20'
         : 'bg-gray-800 text-gray-300 border border-gray-700'
         }`}>
-        {isHighlighted ? 'Best Value' : 'Available Now'}
+        {badge || (isHighlighted ? 'Best Value' : 'Available Now')}
       </div>
 
       <div className="mb-6 mt-4">

@@ -75,18 +75,22 @@ const Goalkeeper: React.FC = () => {
     },
     {
       title: "Apex Membership",
-      price: "R2,500 / month",
-      description: <><strong>Monthly:</strong> R2,500 | <strong>Annual:</strong> R27,000 (Save R3,000).</>,
+      price: "R1,750 / month",
+      badge: "Hockey Goalkeepers Only • Limited to 5 Spots",
+      description: <><strong>Save 10% if paid up front</strong> (R18,900 / year vs R21,000).</>,
       actions: [
-        { label: "Subscribe", onClick: () => handleActionClick("Apex Membership (Monthly)"), priceLabel: "R2,500/mo", primary: true },
-        { label: "Pay Annual", onClick: () => handleActionClick("Apex Membership (Annual)"), priceLabel: "R27,000/yr", primary: false }
+        { label: "Apply Monthly", onClick: () => handleActionClick("Apex Membership (Monthly - R1,750/mo)"), priceLabel: "R1,750/mo", primary: true },
+        { label: "Pay Upfront (-10%)", onClick: () => handleActionClick("Apex Membership (Upfront - Save 10%)"), priceLabel: "R18,900/yr", primary: false }
       ],
       features: [
-        "25 Coaching Sessions",
-        "Full S&C Program Design",
-        "Mentorship & Psych Skills",
-        "Training Load Monitoring",
-        "National Level Expertise"
+        "Quarterly strength testing",
+        "Remote Strength & Conditioning on BridgeAthletic",
+        "Quarterly remote mentorship meetings",
+        "Dedicated WhatsApp group (video feedback, questions, queries & mentorship)",
+        "SPAT psychological assessment included",
+        "Training Load (TL) monitoring on the app",
+        "33% off coaching hours (R400/hour)",
+        "25% off camps"
       ],
       isHighlighted: true
     }
@@ -305,6 +309,7 @@ const Goalkeeper: React.FC = () => {
                 key={idx}
                 title={pkg.title}
                 price={pkg.price}
+                badge={pkg.badge}
                 description={pkg.description}
                 features={pkg.features}
                 actions={pkg.actions}

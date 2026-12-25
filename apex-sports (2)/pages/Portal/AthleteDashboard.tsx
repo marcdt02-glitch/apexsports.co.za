@@ -1806,7 +1806,7 @@ const AthleteDashboard: React.FC = () => {
                                                         <Activity className="w-4 h-4 text-purple-500" />
                                                         Recent Training
                                                     </h3>
-                                                    <span className="text-[10px] text-gray-600 bg-neutral-900 border border-neutral-800 px-2 py-1 rounded">MoveHealth</span>
+                                                    <span className="text-[10px] text-gray-600 bg-neutral-900 border border-neutral-800 px-2 py-1 rounded">BridgeAthletic</span>
                                                 </div>
 
                                                 {/* v8.0 Performance Metrics Vault (Moved to Right Col for Vertical Stack) */}

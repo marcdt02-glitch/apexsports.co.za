@@ -29,16 +29,16 @@ const Strength: React.FC = () => {
       ]
     },
     {
-      title: "General S&C",
+      title: "12-Week General Program",
       price: "R500 / month",
       description: "3-Month Commitment. Or R1,500 Once-off.",
       actions: [
-        { label: "Subscribe", onClick: () => handleActionClick("General S&C (Monthly)"), priceLabel: "R500/mo", primary: true },
-        { label: "Buy Once-off", onClick: () => handleActionClick("General S&C (Once-off)"), priceLabel: "R1,500", primary: false }
+        { label: "Subscribe", onClick: () => handleActionClick("12-Week General Program (Monthly)"), priceLabel: "R500/mo", primary: true },
+        { label: "Buy Once-off", onClick: () => handleActionClick("12-Week General Program (Once-off)"), priceLabel: "R1,500", primary: false }
       ],
       features: [
         "12-Week Training Cycle",
-        "MoveHealth App Access",
+        "BridgeAthletic App Access",
         "Video Demonstrations",
         "General Conditioning Focus"
       ]
@@ -54,25 +54,29 @@ const Strength: React.FC = () => {
       features: [
         "Annual Periodization Plan",
         "Tailored to Testing Data",
-        "MoveHealth App Access",
+        "BridgeAthletic App Access",
         "Specific Adaptation Focus",
         "Advanced Load Management"
       ]
     },
     {
       title: "Apex Membership",
-      price: "R2,500 / month",
-      description: <><strong>Monthly:</strong> R2,500 | <strong>Annual:</strong> R27,000 (Save R3,000).</>,
+      price: "R1,750 / month",
+      badge: "Hockey Goalkeepers Only • Limited to 5 Spots",
+      description: <><strong>Save 10% if paid up front</strong> (R18,900 / year vs R21,000).</>,
       actions: [
-        { label: "Subscribe", onClick: () => handleActionClick("Apex Membership (Monthly)"), priceLabel: "R2,500/mo", primary: true },
-        { label: "Pay Annual", onClick: () => handleActionClick("Apex Membership (Annual)"), priceLabel: "R27,000/yr", primary: false }
+        { label: "Apply Monthly", onClick: () => handleActionClick("Apex Membership (Monthly - R1,750/mo)"), priceLabel: "R1,750/mo", primary: true },
+        { label: "Pay Upfront (-10%)", onClick: () => handleActionClick("Apex Membership (Upfront - Save 10%)"), priceLabel: "R18,900/yr", primary: false }
       ],
       features: [
-        "25 Coaching Sessions",
-        "Mentorship Program",
-        "4 Testing Sessions",
-        "Full Year Program Design",
-        "Priority Support"
+        "Quarterly strength testing",
+        "Remote Strength & Conditioning on BridgeAthletic",
+        "Quarterly remote mentorship meetings",
+        "Dedicated WhatsApp group (video feedback, questions, queries & mentorship)",
+        "SPAT psychological assessment included",
+        "Training Load (TL) monitoring on the app",
+        "33% off coaching hours (R400/hour)",
+        "25% off camps"
       ],
       isHighlighted: true
     }
@@ -148,19 +152,18 @@ const Strength: React.FC = () => {
               </div>
             </div>
 
-            {/* MoveHealth App Preview */}
+            {/* BridgeAthletic App Preview */}
             <div className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden group hover:border-white/30 transition-all">
               <div className="h-64 bg-neutral-800 relative overflow-hidden">
-                {/* Placeholder for MoveHealth App UI */}
                 <img
                   src="/images/move-health-new.png"
-                  alt="MoveHealth App Interface"
+                  alt="BridgeAthletic App Interface"
                   className="w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                   <div className="bg-black/80 backdrop-blur-sm p-4 rounded-xl border border-gray-700 flex items-center gap-3">
                     <Smartphone className="w-6 h-6 text-white" />
-                    <span className="font-bold text-white">MoveHealth App</span>
+                    <span className="font-bold text-white">BridgeAthletic App</span>
                   </div>
                 </div>
               </div>
@@ -289,7 +292,7 @@ const Strength: React.FC = () => {
               </div>
               <h2 className="text-2xl font-bold text-white mb-4 group-hover:text-gray-200 transition-colors">Scientific Program Design</h2>
               <p className="text-gray-400 mb-6">
-                All programming is centralized within the MoveHealth App. We design programs specifically according to your individual needs and goals.
+                All programming is centralized within BridgeAthletic. We design programs specifically according to your individual needs and goals.
               </p>
               <div className="bg-neutral-800 p-4 rounded-lg border-l-2 border-white">
                 <p className="text-xs text-gray-500 italic">
@@ -330,6 +333,7 @@ const Strength: React.FC = () => {
                 key={idx}
                 title={pkg.title}
                 price={pkg.price}
+                badge={pkg.badge}
                 description={pkg.description}
                 features={pkg.features}
                 actions={pkg.actions}

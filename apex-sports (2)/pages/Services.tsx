@@ -33,104 +33,99 @@ const Services: React.FC = () => {
                             <Trophy className="w-8 h-8 text-black" />
                         </div>
                         <div>
-                            <h2 className="text-4xl md:text-5xl font-black text-white uppercase italic tracking-wide mb-2">
-                                The Apex Membership
+                            <h2 className="text-4xl md:text-5xl font-black text-white uppercase italic tracking-wide mb-3">
+                                Apex Membership
                             </h2>
-                            <span className="inline-block bg-neutral-800 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-widest border border-neutral-700">The Elite Tier</span>
+                            <span className="inline-block bg-white text-black text-xs font-black px-3.5 py-1.5 rounded-full uppercase tracking-widest">
+                                Hockey Goalkeepers Only &bull; Limited to 5 Spots
+                            </span>
                         </div>
                         <p className="text-gray-400 text-lg leading-relaxed">
-                            The ultimate all-in-one elite performance program. This is for the athlete who wants fully comprehensive support, leaving no stone unturned. We combine S&C, Mentorship, and Technical Coaching into one seamless ecosystem.
+                            Built exclusively for committed hockey goalkeepers. Combining quarterly strength testing, remote S&amp;C on BridgeAthletic, psychological profiling, mentorship, and priority coaching discounts in one complete ecosystem.
                         </p>
-                        <ul className="space-y-4 text-gray-300">
-                            <li className="flex items-start gap-4">
-                                <Check className="w-6 h-6 text-green-500 flex-shrink-0" />
-                                <span><strong className="text-white">Full S&C Programming:</strong> Customized blocks based on your season.</span>
+                        <ul className="space-y-3.5 text-gray-300">
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">Quarterly strength testing</strong></span>
                             </li>
-                            <li className="flex items-start gap-4">
-                                <Check className="w-6 h-6 text-green-500 flex-shrink-0" />
-                                <span><strong className="text-white">Performance Testing:</strong> Regular data capture via VALD technology.</span>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">Remote Strength &amp; Conditioning</strong> on BridgeAthletic</span>
                             </li>
-                            <li className="flex items-start gap-4">
-                                <Check className="w-6 h-6 text-green-500 flex-shrink-0" />
-                                <span><strong className="text-white">Mentorship Access:</strong> "CEO of You" curriculum and psych skills.</span>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">Quarterly remote mentorship meetings</strong></span>
                             </li>
-                            <li className="flex items-start gap-4">
-                                <Check className="w-6 h-6 text-green-500 flex-shrink-0" />
-                                <span><strong className="text-white">25 Hours Coaching:</strong> 1-on-1 technical work (Field or Keeper).</span>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">Dedicated WhatsApp group</strong> (video feedback, questions, queries &amp; mentorship)</span>
+                            </li>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">SPAT psychological assessment</strong> included</span>
+                            </li>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">Training Load (TL) monitoring</strong> on the app</span>
+                            </li>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">33% off coaching hours</strong> (R400/hour)</span>
+                            </li>
+                            <li className="flex items-start gap-3.5">
+                                <Check className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+                                <span><strong className="text-white">25% off camps</strong></span>
                             </li>
                         </ul>
                     </div>
 
-                    <div className="bg-neutral-900/50 p-8 rounded-3xl border border-neutral-800 space-y-6 relative overflow-hidden">
-                        {/* Value Badge */}
-                        <div className="absolute top-0 right-0 bg-red-600 text-white text-xs font-bold px-4 py-1 rounded-bl-xl uppercase tracking-widest shadow-lg z-10">
-                            Only 5 Spots Available
+                    <div className="bg-neutral-900/60 p-8 rounded-3xl border border-neutral-800 space-y-6 relative overflow-hidden">
+                        {/* Scarcity Badge */}
+                        <div className="inline-block bg-white text-black text-[11px] font-black px-3.5 py-1.5 rounded-full uppercase tracking-widest">
+                            Hockey Goalkeepers Only &bull; Limited to 5 Spots
                         </div>
 
                         <div className="space-y-4">
                             {/* Monthly Option - VETTING PATH */}
                             <button
-                                onClick={() => { setModalTier("Apex Membership (Monthly)"); setIsModalOpen(true); }}
+                                onClick={() => { setModalTier("Apex Membership (Monthly - R1,750/mo)"); setIsModalOpen(true); }}
                                 className="w-full flex items-center justify-between bg-white text-black font-black text-lg py-6 px-8 rounded-xl hover:bg-gray-200 transition-all hover:scale-[1.02] group shadow-xl shadow-white/5"
                             >
                                 <span>Monthly Subscription</span>
                                 <div className="text-right">
-                                    <span className="block text-2xl font-black">R2,500</span>
-                                    <span className="text-xs text-gray-500 font-normal">Per Month</span>
+                                    <span className="block text-2xl font-black">R1,750</span>
+                                    <span className="text-xs text-neutral-600 font-semibold">/ month</span>
                                 </div>
                             </button>
 
-                            {/* Annual Option (High Value Anchor) - VETTING PATH */}
+                            {/* Upfront Option (Save 10%) - VETTING PATH */}
                             <button
-                                onClick={() => { setModalTier("Apex Membership (Annual)"); setIsModalOpen(true); }}
-                                className="w-full block bg-neutral-800 text-white p-6 rounded-xl hover:bg-neutral-700 transition-all hover:scale-[1.02] group border border-neutral-700 relative overflow-hidden text-left"
+                                onClick={() => { setModalTier("Apex Membership (Upfront - Save 10%)"); setIsModalOpen(true); }}
+                                className="w-full block bg-neutral-950 text-white p-6 rounded-xl hover:bg-neutral-800 transition-all hover:scale-[1.02] group border border-neutral-700 relative overflow-hidden text-left"
                             >
                                 <div className="flex justify-between items-start mb-4">
                                     <div>
-                                        <span className="text-2xl font-black text-white">Upfront Payment</span>
+                                        <span className="text-xl font-black text-white">Pay Up Front</span>
                                         <div className="flex items-center gap-2 mt-1">
-                                            <span className="text-gray-500 line-through text-sm font-bold">R29,000</span>
-                                            <span className="text-green-400 text-sm font-bold animate-pulse">Save R2,000</span>
+                                            <span className="text-neutral-500 line-through text-sm font-bold">R21,000</span>
+                                            <span className="text-white bg-neutral-800 border border-neutral-600 px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider">Save 10%</span>
                                         </div>
                                     </div>
                                     <div className="text-right">
-                                        <span className="block text-3xl font-black text-white">R27,000</span>
-                                        <span className="text-xs text-gray-400">Once-off</span>
+                                        <span className="block text-3xl font-black text-white">R18,900</span>
+                                        <span className="text-xs text-gray-400">12 Months Upfront</span>
                                     </div>
                                 </div>
 
-                                {/* Value Stack Table (New) */}
-                                <div className="bg-black/40 rounded-lg p-3 mb-4 text-xs space-y-1">
-                                    <div className="flex justify-between text-gray-400">
-                                        <span>Yearly S&C + Testing</span>
-                                        <span className="line-through">R15,000</span>
-                                    </div>
-                                    <div className="flex justify-between text-gray-400">
-                                        <span>Mentorship Curriculum</span>
-                                        <span className="line-through">R5,000</span>
-                                    </div>
-                                    <div className="flex justify-between text-gray-400">
-                                        <span>25 Hours Technical</span>
-                                        <span className="line-through">R9,000</span>
-                                    </div>
-                                    <div className="border-t border-gray-700 pt-1 flex justify-between font-bold text-white mt-1">
-                                        <span>Total Value</span>
-                                        <span>R29,000</span>
-                                    </div>
-                                </div>
-
-                                {/* Savings Bar Visual */}
-                                <div className="w-full bg-neutral-900 h-2 rounded-full overflow-hidden flex mb-2">
-                                    <div className="bg-white w-[93%] h-full"></div>
-                                    <div className="bg-green-500 w-[7%] h-full"></div>
-                                </div>
-                                <div className="flex justify-between items-center mt-2">
-                                    <span className="text-[10px] text-green-500 font-bold uppercase tracking-wider">Instant R2,000 Savings Applied</span>
-                                    <span className="text-white font-bold bg-white/20 px-3 py-1 rounded text-xs uppercase">Apply Now</span>
+                                <div className="flex justify-between items-center pt-3 border-t border-neutral-800">
+                                    <span className="text-xs text-gray-300 font-semibold">Save 10% if paid up front</span>
+                                    <span className="text-black font-bold bg-white px-3 py-1 rounded text-xs uppercase">Apply Now</span>
                                 </div>
                             </button>
                         </div>
-                        <p className="text-center text-gray-500 text-xs mt-4">Includes priority support, full kit package, and 24/7 access.</p>
+                        <p className="text-center text-gray-400 text-xs mt-2">
+                            Save 10% if paid up front &middot; Remote S&amp;C delivered via BridgeAthletic.
+                        </p>
                     </div>
                 </div>
             </div>
@@ -142,9 +137,10 @@ const Services: React.FC = () => {
                         <div className="space-y-6">
                             {/* Option A */}
                             <div className="bg-neutral-900 p-6 rounded-xl border border-neutral-800">
-                                <h3 className="text-white font-bold mb-4 flex items-center gap-2 text-lg">
-                                    <Zap className="text-yellow-500" /> 12-Week General Program
+                                <h3 className="text-white font-bold mb-1 flex items-center gap-2 text-lg">
+                                    <Zap className="text-white" /> 12-Week General Program
                                 </h3>
+                                <p className="text-xs text-gray-400 mb-4">Delivered on BridgeAthletic</p>
                                 <div className="grid grid-cols-2 gap-4">
                                     <button onClick={() => { setModalTier("General S&C (Once-off)"); setIsModalOpen(true); }} className="bg-black hover:bg-neutral-800 text-center py-3 rounded-lg text-sm text-gray-300 transition-colors border border-neutral-700">
                                         Once-off: <strong className="text-white block text-lg">R1,500</strong>
@@ -200,8 +196,8 @@ const Services: React.FC = () => {
                         </p>
                         <ul className="space-y-4 text-gray-300">
                             <li className="flex items-start gap-4">
-                                <ChevronRight className="w-6 h-6 text-blue-500 flex-shrink-0" />
-                                <span><strong className="text-white">General Program:</strong> Solid foundation for developing athletes.</span>
+                                <ChevronRight className="w-6 h-6 text-white flex-shrink-0" />
+                                <span><strong className="text-white">12-Week General Program:</strong> Solid foundation for developing athletes, delivered via BridgeAthletic.</span>
                             </li>
                             <li className="flex items-start gap-4">
                                 <ChevronRight className="w-6 h-6 text-blue-500 flex-shrink-0" />
