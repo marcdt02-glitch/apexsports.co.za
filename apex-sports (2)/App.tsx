@@ -19,6 +19,7 @@ import { DataProvider, useData } from './context/DataContext';
 import AdminUpload from './pages/Admin/AdminUpload';
 import AthleteDashboard from './pages/Portal/AthleteDashboard';
 import TeamDashboard from './pages/Portal/TeamDashboard';
+import CoachDashboard from './pages/Portal/CoachDashboard';
 import PortalLogin from './pages/Portal/PortalLogin';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AdminDashboard } from './pages/Portal/AdminDashboard';
@@ -144,7 +145,10 @@ const OAuthCallbackRouter: React.FC = () => {
 const InnerLayout: React.FC = () => {
   const location = useLocation();
   // Hide Navbar/Footer on Dashboard routes (e.g. /portal/123, /portal/team) and the PRG HP Camp Portal (/prg)
-  const isDashboard = /^\/portal\/.+/.test(location.pathname);
+  const isDashboard =
+    /^\/portal\/.+/.test(location.pathname) ||
+    location.pathname === '/coach' ||
+    location.pathname.startsWith('/coach/');
   const isPrgPortal = location.pathname === '/prg' || location.pathname.startsWith('/prg/');
   const isMinimalUtility =
     location.pathname === '/privacy' || location.pathname === '/update-password';
@@ -174,6 +178,7 @@ const InnerLayout: React.FC = () => {
           <Route path="/prg" element={<ErrorBoundary><PrgPortal /></ErrorBoundary>} />
           <Route path="/login" element={<PortalLogin />} />
           <Route path="/portal" element={<PortalLogin />} />
+          <Route path="/coach" element={<ErrorBoundary><CoachDashboard /></ErrorBoundary>} />
           <Route path="/update-password" element={<UpdatePassword />} />
           <Route path="/portal/team" element={<ErrorBoundary><TeamDashboard /></ErrorBoundary>} />
           <Route path="/portal/:athleteId" element={<ErrorBoundary><AthleteDashboard /></ErrorBoundary>} />

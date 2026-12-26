@@ -1,104 +1,1147 @@
-import React, { useState, useEffect } from 'react';
-import { Users, AlertTriangle, ArrowRight, Activity, TrendingUp } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Users,
+  AlertTriangle,
+  Activity,
+  TrendingUp,
+  RefreshCw,
+  LogOut,
+  ShieldCheck,
+  AlertCircle,
+  Loader2,
+  Flame,
+  HeartPulse,
+  ArrowLeft,
+  Flag,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Bar,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ReferenceArea,
+  ReferenceLine,
+  Legend,
+} from 'recharts';
+import {
+  supabase,
+  isSupabaseConfigured,
+  AthleteProfile,
+  WellnessLogRecord,
+  SessionLogRecord,
+  computeCompositeReadiness,
+  isCoachOrAdmin,
+  isPrgProfile,
+  PRG_CAMP_ACCESS_CODE,
+  formatSupabaseError,
+  signOutAndClearApexCache,
+} from '../../lib/supabase';
+
+interface DailyChartPoint {
+  date: string;
+  label: string;
+  dailyLoad: number;
+  rolling7d: number;
+  acwr: number | null;
+  readiness: number | null;
+  sleepPct: number | null;
+  sorenessPct: number | null;
+  fatiguePct: number | null;
+  injuryFlag: boolean;
+  injuryCount: number;
+}
+
+interface RosterRow {
+  athleteId: string;
+  name: string;
+  email: string;
+  sport: string;
+  cohort: string;
+  latestReadiness: number | null;
+  latestWellnessDate: string | null;
+  injuryFlag: boolean;
+  injuryNote: string;
+  load7d: number;
+  acwr: number | null;
+  isAcwrSpike: boolean;
+  sessions7d: number;
+}
+
+const getLocalIsoDate = (daysAgo = 0): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const formatAxisDate = (isoDate: string): string => {
+  try {
+    const d = new Date(`${isoDate}T00:00:00`);
+    return d.toLocaleDateString('en-ZA', { day: '2-digit', month: 'short' });
+  } catch {
+    return isoDate;
+  }
+};
+
+const buildDateSequence = (days: number): string[] => {
+  const dates: string[] = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    dates.push(getLocalIsoDate(i));
+  }
+  return dates;
+};
+
+const computeSeriesFromLogs = (
+  wellnessLogs: WellnessLogRecord[],
+  sessionLogs: SessionLogRecord[],
+  athleteCount: number
+): { points: DailyChartPoint[]; latestAcwr: number | null; load7dTotal: number } => {
+  // 42-day calculation window -> display last 14 days with exact 28-day chronic baseline
+  const allDates = buildDateSequence(42);
+  const divisor = Math.max(1, athleteCount);
+
+  // Sum daily session loads per date
+  const dailyLoadSumByDate: Record<string, number> = {};
+  sessionLogs.forEach((s) => {
+    const load =
+      typeof s.session_load === 'number' ? s.session_load : s.rpe * s.duration_min;
+    dailyLoadSumByDate[s.session_date] =
+      (dailyLoadSumByDate[s.session_date] || 0) + load;
+  });
+
+  // Group wellness logs per date
+  const wellnessByDate: Record<string, WellnessLogRecord[]> = {};
+  wellnessLogs.forEach((w) => {
+    if (!wellnessByDate[w.log_date]) wellnessByDate[w.log_date] = [];
+    wellnessByDate[w.log_date].push(w);
+  });
+
+  // Per-athlete average daily load for each date in the 42-day window
+  const avgDailyLoads = allDates.map(
+    (date) => (dailyLoadSumByDate[date] || 0) / divisor
+  );
+
+  const fullPoints: DailyChartPoint[] = allDates.map((date, idx) => {
+    const dailyLoad = Math.round(avgDailyLoads[idx]);
+
+    // 7-day rolling mean (Acute)
+    const acuteStart = Math.max(0, idx - 6);
+    const acuteSlice = avgDailyLoads.slice(acuteStart, idx + 1);
+    const acuteAvg =
+      acuteSlice.reduce((sum, v) => sum + v, 0) / Math.max(1, acuteSlice.length);
+
+    // 28-day rolling mean (Chronic)
+    const chronicStart = Math.max(0, idx - 27);
+    const chronicSlice = avgDailyLoads.slice(chronicStart, idx + 1);
+    const chronicAvg =
+      chronicSlice.reduce((sum, v) => sum + v, 0) / Math.max(1, chronicSlice.length);
+
+    const acwr =
+      chronicAvg > 0 ? Number((acuteAvg / chronicAvg).toFixed(2)) : null;
+
+    const wList = wellnessByDate[date] || [];
+    let readiness: number | null = null;
+    let sleepPct: number | null = null;
+    let sorenessPct: number | null = null;
+    let fatiguePct: number | null = null;
+    let injuryCount = 0;
+
+    if (wList.length > 0) {
+      readiness = Math.round(
+        wList.reduce((acc, w) => acc + computeCompositeReadiness(w), 0) / wList.length
+      );
+      sleepPct = Math.round(
+        wList.reduce((acc, w) => acc + (w.sleep_quality / 5) * 100, 0) / wList.length
+      );
+      sorenessPct = Math.round(
+        wList.reduce((acc, w) => acc + (w.soreness / 5) * 100, 0) / wList.length
+      );
+      fatiguePct = Math.round(
+        wList.reduce((acc, w) => acc + (w.fatigue / 5) * 100, 0) / wList.length
+      );
+      injuryCount = wList.filter((w) => w.injury_flag).length;
+    }
+
+    return {
+      date,
+      label: formatAxisDate(date),
+      dailyLoad,
+      rolling7d: Math.round(acuteAvg),
+      acwr,
+      readiness,
+      sleepPct,
+      sorenessPct,
+      fatiguePct,
+      injuryFlag: injuryCount > 0,
+      injuryCount,
+    };
+  });
+
+  const last14 = fullPoints.slice(-14);
+  const last7Total = Math.round(
+    avgDailyLoads.slice(-7).reduce((sum, v) => sum + v, 0)
+  );
+  const latestWithAcwr = [...last14].reverse().find((p) => p.acwr !== null);
+
+  return {
+    points: last14,
+    latestAcwr: latestWithAcwr?.acwr ?? null,
+    load7dTotal: last7Total,
+  };
+};
 
 const CoachDashboard: React.FC = () => {
-    // Mock Data for v11.5 Layout Preview
-    // Pending Google Apps Script API update to fetch ALL athletes
-    const [teamData] = useState([
-        { id: '1', name: 'John Doe', readiness: 92, lastUpdated: 'Today', status: 'optimal' },
-        { id: '2', name: 'Sarah Smith', readiness: 65, lastUpdated: 'Today', status: 'fatigue' },
-        { id: '3', name: 'Mike Johnson', readiness: 45, lastUpdated: 'Yesterday', status: 'risk' },
-        { id: '4', name: 'Emily Davis', readiness: 88, lastUpdated: 'Today', status: 'optimal' },
-    ]);
+  const navigate = useNavigate();
 
-    const sortedTeam = [...teamData].sort((a, b) => a.readiness - b.readiness);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [signedInUserId, setSignedInUserId] = useState<string | null>(null);
+  const [coachProfile, setCoachProfile] = useState<AthleteProfile | null>(null);
+  const [isAuthorizedCoach, setIsAuthorizedCoach] = useState(false);
 
+  const [profiles, setProfiles] = useState<AthleteProfile[]>([]);
+  const [wellnessLogs, setWellnessLogs] = useState<WellnessLogRecord[]>([]);
+  const [sessionLogs, setSessionLogs] = useState<SessionLogRecord[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const [cohortFilter, setCohortFilter] = useState<string>('ALL');
+  const [selectedAthleteId, setSelectedAthleteId] = useState<string>('SQUAD');
+
+  const fetchCoachDataset = useCallback(async () => {
+    setLoadingData(true);
+    setFetchError(null);
+    try {
+      const sinceDate = getLocalIsoDate(42);
+
+      const [profilesRes, wellnessRes, sessionsRes] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('*')
+          .order('first_name', { ascending: true }),
+        supabase
+          .from('wellness_logs')
+          .select('*')
+          .gte('log_date', sinceDate)
+          .order('log_date', { ascending: false }),
+        supabase
+          .from('session_logs')
+          .select('*')
+          .gte('session_date', sinceDate)
+          .order('session_date', { ascending: false }),
+      ]);
+
+      const errs: string[] = [];
+      if (profilesRes.error) {
+        errs.push(formatSupabaseError('profiles.select(coach)', profilesRes.error));
+      } else {
+        setProfiles((profilesRes.data as AthleteProfile[]) || []);
+      }
+
+      if (wellnessRes.error) {
+        errs.push(formatSupabaseError('wellness_logs.select(coach)', wellnessRes.error));
+      } else {
+        setWellnessLogs((wellnessRes.data as WellnessLogRecord[]) || []);
+      }
+
+      if (sessionsRes.error) {
+        errs.push(formatSupabaseError('session_logs.select(coach)', sessionsRes.error));
+      } else {
+        setSessionLogs((sessionsRes.data as SessionLogRecord[]) || []);
+      }
+
+      if (errs.length > 0) {
+        setFetchError(errs.join(' | '));
+      }
+    } catch (err: any) {
+      setFetchError(formatSupabaseError('coach_dashboard.fetch.catch', err));
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setAuthChecking(false);
+      return;
+    }
+
+    let mounted = true;
+    const init = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (!mounted) return;
+        if (!session?.user) {
+          setSignedInUserId(null);
+          setIsAuthorizedCoach(false);
+          setAuthChecking(false);
+          return;
+        }
+
+        setSignedInUserId(session.user.id);
+        const { data: myProfile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', session.user.id)
+          .maybeSingle();
+
+        if (!mounted) return;
+        const prof = (myProfile as AthleteProfile | null) || null;
+        setCoachProfile(prof);
+        const allowed = isCoachOrAdmin(prof, session.user);
+        setIsAuthorizedCoach(allowed);
+        setAuthChecking(false);
+
+        if (allowed) {
+          await fetchCoachDataset();
+        }
+      } catch (err: any) {
+        if (mounted) {
+          setFetchError(formatSupabaseError('coach_dashboard.auth', err));
+          setAuthChecking(false);
+        }
+      }
+    };
+
+    init();
+    return () => {
+      mounted = false;
+    };
+  }, [fetchCoachDataset]);
+
+  // Unique sports for filter chips
+  const availableSports = useMemo(() => {
+    const set = new Set<string>();
+    profiles.forEach((p) => {
+      if (p.primary_sport) set.add(p.primary_sport);
+    });
+    return Array.from(set).sort();
+  }, [profiles]);
+
+  // Filtered squad profiles
+  const filteredProfiles = useMemo(() => {
+    return profiles.filter((p) => {
+      if (cohortFilter === 'ALL') return true;
+      if (cohortFilter === PRG_CAMP_ACCESS_CODE) return isPrgProfile(p);
+      return p.primary_sport === cohortFilter;
+    });
+  }, [profiles, cohortFilter]);
+
+  // Build per-athlete roster stats
+  const rosterRows: RosterRow[] = useMemo(() => {
+    const sevenDaysAgo = getLocalIsoDate(6);
+
+    return filteredProfiles
+      .map((p) => {
+        const myWellness = wellnessLogs.filter((w) => w.athlete_id === p.id);
+        const mySessions = sessionLogs.filter((s) => s.athlete_id === p.id);
+        const latestW = myWellness[0] || null;
+        const recentInjury = myWellness.find(
+          (w) => w.log_date >= sevenDaysAgo && w.injury_flag
+        );
+        const sessions7d = mySessions.filter((s) => s.session_date >= sevenDaysAgo);
+        const { latestAcwr, load7dTotal } = computeSeriesFromLogs(
+          myWellness,
+          mySessions,
+          1
+        );
+
+        const fullName =
+          [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Athlete';
+
+        return {
+          athleteId: p.id,
+          name: fullName,
+          email: p.email,
+          sport: p.primary_sport || 'General',
+          cohort: (p.access_code || p.cohort_code || '').trim() || 'Standard',
+          latestReadiness: latestW ? computeCompositeReadiness(latestW) : null,
+          latestWellnessDate: latestW?.log_date || null,
+          injuryFlag: Boolean(recentInjury),
+          injuryNote: recentInjury?.notes || '',
+          load7d: load7dTotal,
+          acwr: latestAcwr,
+          isAcwrSpike: latestAcwr !== null && latestAcwr > 1.5,
+          sessions7d: sessions7d.length,
+        };
+      })
+      .sort((a, b) => {
+        // Priority sort: Injury Flag -> ACWR > 1.5 Spike -> Lowest Readiness
+        if (a.injuryFlag !== b.injuryFlag) return a.injuryFlag ? -1 : 1;
+        if (a.isAcwrSpike !== b.isAcwrSpike) return a.isAcwrSpike ? -1 : 1;
+        const rA = a.latestReadiness ?? 999;
+        const rB = b.latestReadiness ?? 999;
+        return rA - rB;
+      });
+  }, [filteredProfiles, wellnessLogs, sessionLogs]);
+
+  // Active logs for the 3 charts (Squad Average vs Selected Athlete)
+  const chartScope = useMemo(() => {
+    const filteredIds = new Set(filteredProfiles.map((p) => p.id));
+
+    if (selectedAthleteId !== 'SQUAD' && filteredIds.has(selectedAthleteId)) {
+      const w = wellnessLogs.filter((item) => item.athlete_id === selectedAthleteId);
+      const s = sessionLogs.filter((item) => item.athlete_id === selectedAthleteId);
+      const selected = filteredProfiles.find((p) => p.id === selectedAthleteId);
+      const name = selected
+        ? [selected.first_name, selected.last_name].filter(Boolean).join(' ') || selected.email
+        : 'Selected Athlete';
+      return {
+        label: name,
+        ...computeSeriesFromLogs(w, s, 1),
+      };
+    }
+
+    const w = wellnessLogs.filter((item) => filteredIds.has(item.athlete_id));
+    const s = sessionLogs.filter((item) => filteredIds.has(item.athlete_id));
+    // Count athletes who have logged at least one session in the window so squad averages aren't diluted by inactive accounts
+    const activeSessionAthletes = new Set(s.map((item) => item.athlete_id)).size;
+    return {
+      label:
+        cohortFilter === 'ALL'
+          ? 'Squad Average'
+          : `${cohortFilter} Average`,
+      ...computeSeriesFromLogs(w, s, Math.max(1, activeSessionAthletes)),
+    };
+  }, [filteredProfiles, wellnessLogs, sessionLogs, selectedAthleteId, cohortFilter]);
+
+  const todayIso = getLocalIsoDate(0);
+  const checkInsToday = useMemo(() => {
+    const ids = new Set(filteredProfiles.map((p) => p.id));
+    return wellnessLogs.filter(
+      (w) => ids.has(w.athlete_id) && w.log_date === todayIso
+    ).length;
+  }, [filteredProfiles, wellnessLogs, todayIso]);
+
+  const activeInjuryRows = rosterRows.filter((r) => r.injuryFlag);
+  const activeSpikeRows = rosterRows.filter((r) => r.isAcwrSpike);
+
+  const handleSignOut = async () => {
+    await signOutAndClearApexCache();
+    navigate('/portal', { replace: true });
+  };
+
+  // --- Loading ---
+  if (authChecking) {
     return (
-        <div className="min-h-screen bg-black text-white font-sans p-6 md:p-12">
-            <div className="max-w-7xl mx-auto space-y-12">
-
-                {/* Header */}
-                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border-b border-neutral-800 pb-8">
-                    <div>
-                        <div className="flex items-center gap-3 mb-2">
-                            <div className="p-2 bg-blue-900/30 rounded-lg">
-                                <Users className="w-6 h-6 text-blue-400" />
-                            </div>
-                            <h1 className="text-4xl font-black uppercase tracking-tighter">Team Command Center</h1>
-                        </div>
-                        <p className="text-gray-400">Manage athlete readiness and daily load.</p>
-                    </div>
-                    <Link to="/" className="text-sm text-gray-500 hover:text-white transition-colors">
-                        Back to Home
-                    </Link>
-                </div>
-
-                {/* API Limitation Notice */}
-                <div className="bg-yellow-950/20 border border-yellow-900/50 p-6 rounded-2xl flex items-start gap-4">
-                    <AlertTriangle className="w-6 h-6 text-yellow-500 shrink-0 mt-1" />
-                    <div>
-                        <h3 className="text-yellow-500 font-bold mb-1">System Update Required</h3>
-                        <p className="text-yellow-200/60 text-sm leading-relaxed">
-                            The current Google Sheets Connector is optimized for single-athlete privacy.
-                            To enable the live <strong>Team View</strong>, the backend script needs to be upgraded to support 'Coach Role' batch fetching.
-                            <br /><br />
-                            <span className="text-white bg-white/10 px-2 py-1 rounded text-xs font-mono">Status: Preview Mode (Mock Data)</span>
-                        </p>
-                    </div>
-                </div>
-
-                {/* Team Table */}
-                <div className="bg-neutral-900/40 border border-neutral-800 rounded-3xl overflow-hidden">
-                    <div className="p-8 border-b border-neutral-800 flex items-center justify-between">
-                        <h2 className="text-xl font-bold flex items-center gap-3">
-                            <Activity className="w-5 h-5 text-purple-500" />
-                            Daily Readiness Roster
-                        </h2>
-                        <span className="text-xs font-mono text-gray-500">Sorted by: Lowest Readiness</span>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left">
-                            <thead className="bg-neutral-900 text-gray-500 text-xs uppercase font-bold tracking-wider">
-                                <tr>
-                                    <th className="px-8 py-4">Athlete</th>
-                                    <th className="px-8 py-4">Status</th>
-                                    <th className="px-8 py-4 text-center">Neural Readiness</th>
-                                    <th className="px-8 py-4 text-right">Last Check-in</th>
-                                    <th className="px-8 py-4"></th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-neutral-800">
-                                {sortedTeam.map((athlete) => (
-                                    <tr key={athlete.id} className="hover:bg-neutral-800/30 transition-colors group">
-                                        <td className="px-8 py-4 font-bold text-white">{athlete.name}</td>
-                                        <td className="px-8 py-4">
-                                            {athlete.status === 'risk' && <span className="text-red-500 font-bold text-xs uppercase flex items-center gap-2"><AlertTriangle className="w-3 h-3" /> High Risk</span>}
-                                            {athlete.status === 'fatigue' && <span className="text-yellow-500 font-bold text-xs uppercase">Fatigate</span>}
-                                            {athlete.status === 'optimal' && <span className="text-green-500 font-bold text-xs uppercase">Prime</span>}
-                                        </td>
-                                        <td className="px-8 py-4 text-center">
-                                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black border border-neutral-800">
-                                                <div className={`w-2 h-2 rounded-full ${athlete.readiness < 70 ? 'bg-red-500' : athlete.readiness < 85 ? 'bg-yellow-500' : 'bg-green-500'}`} />
-                                                <span className="font-mono font-bold">{athlete.readiness}%</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-8 py-4 text-right text-sm text-gray-400">{athlete.lastUpdated}</td>
-                                        <td className="px-8 py-4 text-right">
-                                            <button className="text-gray-600 hover:text-white transition-colors group-hover:translate-x-1 duration-300">
-                                                <ArrowRight className="w-5 h-5" />
-                                            </button>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4">
+        <Loader2 className="w-6 h-6 animate-spin text-white mb-3" />
+        <p className="text-xs font-mono uppercase tracking-[0.25em] text-neutral-400">
+          Loading Coach Command Center...
+        </p>
+      </div>
     );
+  }
+
+  // --- Unauthenticated ---
+  if (!signedInUserId) {
+    return (
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4">
+        <div className="max-w-md w-full bg-neutral-950 border border-neutral-800 rounded-3xl p-8 text-center space-y-5">
+          <img src="/images/logo.png" alt="Apex Sports" className="w-12 h-12 object-contain mx-auto" />
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-neutral-400">
+              Coach &amp; Admin Access
+            </p>
+            <h1 className="text-2xl font-black mt-1">Sign In Required</h1>
+            <p className="text-sm text-neutral-400 mt-2">
+              Sign in with your coach or admin account to view live athlete readiness, sRPE load, and ACWR analytics.
+            </p>
+          </div>
+          <Link
+            to="/portal"
+            className="w-full py-3.5 px-5 rounded-xl bg-white text-black font-bold text-xs uppercase tracking-widest inline-flex items-center justify-center hover:bg-neutral-200 transition-colors"
+          >
+            Go to Sign In
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Non-Coach Access Denied ---
+  if (!isAuthorizedCoach) {
+    return (
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4">
+        <div className="max-w-md w-full bg-neutral-950 border border-neutral-800 rounded-3xl p-8 text-center space-y-5">
+          <ShieldCheck className="w-10 h-10 text-neutral-400 mx-auto" />
+          <div>
+            <h1 className="text-2xl font-black">Coach Access Restricted</h1>
+            <p className="text-sm text-neutral-400 mt-2 leading-relaxed">
+              The <code className="text-white">/coach</code> dashboard is restricted to accounts with{' '}
+              <code className="text-white">profiles.role IN (&apos;coach&apos;, &apos;admin&apos;)</code>.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Link
+              to={`/portal/${signedInUserId}`}
+              className="w-full py-3 px-4 rounded-xl bg-white text-black font-bold text-xs uppercase tracking-widest hover:bg-neutral-200 transition-colors"
+            >
+              Return to Athlete Portal
+            </Link>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="w-full py-3 px-4 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white text-xs font-bold uppercase tracking-widest transition-colors"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-black text-white font-sans">
+      {/* Sticky Monochrome Top Bar */}
+      <header className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-neutral-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <img src="/images/logo.png" alt="Apex Sports" className="w-9 h-9 object-contain" />
+            <div>
+              <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-neutral-400">
+                Apex Sports &middot; Live Supabase Telemetry
+              </p>
+              <h1 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white">
+                Coach Command Center
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchCoachDataset}
+              disabled={loadingData}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:text-white hover:border-neutral-600 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+            <Link
+              to="/"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold uppercase tracking-wider text-neutral-300 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Site</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold uppercase tracking-wider text-neutral-300 hover:text-white transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        {/* Error Banner */}
+        {fetchError && (
+          <div className="p-4 rounded-2xl bg-red-950/60 border border-red-800/80 flex items-start gap-3 text-xs text-red-100">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-red-200 uppercase tracking-wider">
+                Supabase Query Error
+              </p>
+              <p className="mt-0.5 leading-relaxed">{fetchError}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Filters Row */}
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-neutral-950 border border-neutral-800 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mr-1">
+              Cohort / Sport:
+            </span>
+            {['ALL', PRG_CAMP_ACCESS_CODE, ...availableSports].map((filter) => {
+              const active = cohortFilter === filter;
+              return (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => {
+                    setCohortFilter(filter);
+                    setSelectedAthleteId('SQUAD');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${
+                    active
+                      ? 'bg-white text-black border-white'
+                      : 'bg-black text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-600'
+                  }`}
+                >
+                  {filter === 'ALL' ? 'All Athletes' : filter}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="coach-athlete-select"
+              className="text-[10px] font-mono uppercase tracking-widest text-neutral-500"
+            >
+              Viewing:
+            </label>
+            <select
+              id="coach-athlete-select"
+              value={selectedAthleteId}
+              onChange={(e) => setSelectedAthleteId(e.target.value)}
+              className="bg-black border border-neutral-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-white"
+            >
+              <option value="SQUAD">Squad Average ({filteredProfiles.length})</option>
+              {rosterRows.map((row) => (
+                <option key={row.athleteId} value={row.athleteId}>
+                  {row.name} ({row.sport})
+                </option>
+              ))}
+            </select>
+            {selectedAthleteId !== 'SQUAD' && (
+              <button
+                type="button"
+                onClick={() => setSelectedAthleteId('SQUAD')}
+                className="px-2.5 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-[11px] font-bold text-neutral-300 hover:text-white"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
+            <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5" />
+              Athletes in View
+            </p>
+            <p className="text-3xl font-black text-white mt-2">{filteredProfiles.length}</p>
+            <p className="text-xs text-neutral-400 mt-1">{checkInsToday} checked in today</p>
+          </div>
+
+          <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
+            <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5" />
+              7-Day Load ({chartScope.label})
+            </p>
+            <p className="text-3xl font-black text-white mt-2">
+              {chartScope.load7dTotal.toLocaleString()}{' '}
+              <span className="text-sm font-mono text-neutral-500">AU</span>
+            </p>
+            <p className="text-xs text-neutral-400 mt-1">RPE &times; Duration cumulative</p>
+          </div>
+
+          <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
+            <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5" />
+              Current ACWR
+            </p>
+            <div className="flex items-baseline gap-2 mt-2">
+              <p
+                className={`text-3xl font-black ${
+                  chartScope.latestAcwr === null
+                    ? 'text-neutral-500'
+                    : chartScope.latestAcwr > 1.5
+                    ? 'text-red-500'
+                    : chartScope.latestAcwr >= 0.8 && chartScope.latestAcwr <= 1.3
+                    ? 'text-emerald-400'
+                    : 'text-amber-300'
+                }`}
+              >
+                {chartScope.latestAcwr !== null ? chartScope.latestAcwr.toFixed(2) : '—'}
+              </p>
+              {chartScope.latestAcwr !== null && chartScope.latestAcwr > 1.5 && (
+                <span className="px-2 py-0.5 rounded bg-red-600/25 border border-red-500 text-[10px] font-bold uppercase text-red-300">
+                  Spike &gt; 1.5
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-neutral-400 mt-1">
+              Optimal: 0.8–1.3 &middot; {activeSpikeRows.length} squad spike(s)
+            </p>
+          </div>
+
+          <div
+            className={`rounded-2xl p-5 border ${
+              activeInjuryRows.length > 0
+                ? 'bg-red-950/35 border-red-800/80'
+                : 'bg-neutral-950 border-neutral-800'
+            }`}
+          >
+            <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-400 flex items-center gap-1.5">
+              <Flag
+                className={`w-3.5 h-3.5 ${
+                  activeInjuryRows.length > 0 ? 'text-red-400' : 'text-neutral-500'
+                }`}
+              />
+              Injury / Niggle Flags (7d)
+            </p>
+            <p
+              className={`text-3xl font-black mt-2 ${
+                activeInjuryRows.length > 0 ? 'text-red-400' : 'text-white'
+              }`}
+            >
+              {activeInjuryRows.length}
+            </p>
+            <p className="text-xs text-neutral-400 mt-1 truncate">
+              {activeInjuryRows.length > 0
+                ? activeInjuryRows.map((r) => r.name).join(', ')
+                : 'No active red flags'}
+            </p>
+          </div>
+        </div>
+
+        {/* Active Red Flags Banner (Injury or ACWR > 1.5) */}
+        {(activeInjuryRows.length > 0 || activeSpikeRows.length > 0) && (
+          <div className="bg-red-950/30 border border-red-800/70 rounded-2xl p-5 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-red-300">
+              <AlertTriangle className="w-4 h-4 text-red-400" />
+              <span>Coach Action Flags</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {activeInjuryRows.map((row) => (
+                <button
+                  key={`inj-${row.athleteId}`}
+                  type="button"
+                  onClick={() => setSelectedAthleteId(row.athleteId)}
+                  className="px-3 py-1.5 rounded-xl bg-red-950/80 border border-red-700 text-xs text-red-100 hover:border-red-400 transition-colors text-left"
+                >
+                  <strong className="text-white">{row.name}</strong> &middot; Injury Flag
+                  {row.injuryNote ? ` — "${row.injuryNote}"` : ''}
+                </button>
+              ))}
+              {activeSpikeRows.map((row) => (
+                <button
+                  key={`acwr-${row.athleteId}`}
+                  type="button"
+                  onClick={() => setSelectedAthleteId(row.athleteId)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-950/70 border border-amber-700 text-xs text-amber-100 hover:border-amber-400 transition-colors"
+                >
+                  <strong className="text-white">{row.name}</strong> &middot; ACWR Spike (
+                  {row.acwr?.toFixed(2)})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* LIVE RECHARTS ANALYTICS GRID */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* GRAPH 1: sRPE Training Load (Bar + 7-day rolling line) */}
+          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                  {chartScope.label} &middot; Last 14 Days
+                </p>
+                <h2 className="text-lg font-black text-white uppercase tracking-tight flex items-center gap-2 mt-0.5">
+                  <Flame className="w-4 h-4 text-white" />
+                  sRPE Training Load
+                </h2>
+              </div>
+              <span className="text-[10px] font-mono text-neutral-400">
+                Daily Bar + 7d Rolling Line (AU)
+              </span>
+            </div>
+
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={chartScope.points} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+                  <XAxis dataKey="label" stroke="#737373" fontSize={11} tickLine={false} />
+                  <YAxis stroke="#737373" fontSize={11} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0a0a0a',
+                      border: '1px solid #404040',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      color: '#fff',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar
+                    dataKey="dailyLoad"
+                    name="Daily sRPE Load (AU)"
+                    fill="#ffffff"
+                    fillOpacity={0.85}
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={28}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="rolling7d"
+                    name="7-Day Rolling Avg (AU)"
+                    stroke="#38bdf8"
+                    strokeWidth={2.5}
+                    dot={{ r: 3, fill: '#38bdf8' }}
+                    activeDot={{ r: 5 }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* GRAPH 2: ACWR (Optimal Zone 0.8–1.3 + Spike Flag > 1.5) */}
+          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                  {chartScope.label} &middot; 7d Acute : 28d Chronic
+                </p>
+                <h2 className="text-lg font-black text-white uppercase tracking-tight flex items-center gap-2 mt-0.5">
+                  <TrendingUp className="w-4 h-4 text-white" />
+                  ACWR Workload Ratio
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono">
+                <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-700/60 text-emerald-300">
+                  0.8–1.3 Optimal
+                </span>
+                <span className="px-2 py-0.5 rounded bg-red-950/80 border border-red-700/60 text-red-300">
+                  &gt;1.5 Spike
+                </span>
+              </div>
+            </div>
+
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={chartScope.points} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+                  <XAxis dataKey="label" stroke="#737373" fontSize={11} tickLine={false} />
+                  <YAxis domain={[0, 2.2]} stroke="#737373" fontSize={11} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0a0a0a',
+                      border: '1px solid #404040',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      color: '#fff',
+                    }}
+                  />
+                  <ReferenceArea
+                    y1={0.8}
+                    y2={1.3}
+                    shape={(props: any) => (
+                      <rect
+                        x={props.x}
+                        y={props.y}
+                        width={props.width}
+                        height={props.height}
+                        fill="#10b981"
+                        fillOpacity={0.14}
+                      />
+                    )}
+                  />
+                  <ReferenceLine
+                    y={1.5}
+                    stroke="#ef4444"
+                    strokeDasharray="4 4"
+                    label={{
+                      value: 'Spike > 1.5',
+                      position: 'insideTopRight',
+                      fill: '#f87171',
+                      fontSize: 10,
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="acwr"
+                    name="ACWR"
+                    stroke="#ffffff"
+                    strokeWidth={2.5}
+                    connectNulls
+                    dot={(props: any) => {
+                      const { cx, cy, payload } = props;
+                      if (cx == null || cy == null || payload?.acwr == null) return <g key={`empty-${props.index}`} />;
+                      const isSpike = payload.acwr > 1.5;
+                      const isOptimal = payload.acwr >= 0.8 && payload.acwr <= 1.3;
+                      return (
+                        <circle
+                          key={`acwr-dot-${payload.date}`}
+                          cx={cx}
+                          cy={cy}
+                          r={isSpike ? 6 : 3.5}
+                          fill={isSpike ? '#ef4444' : isOptimal ? '#34d399' : '#fbbf24'}
+                          stroke="#000"
+                          strokeWidth={1.5}
+                        />
+                      );
+                    }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* GRAPH 3: Wellness Readiness Trend (Composite + Submetrics + Red Injury Flags) */}
+          <div className="lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                  {chartScope.label} &middot; Morning Wellness Composite
+                </p>
+                <h2 className="text-lg font-black text-white uppercase tracking-tight flex items-center gap-2 mt-0.5">
+                  <HeartPulse className="w-4 h-4 text-white" />
+                  Wellness Readiness Trend
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-950/70 border border-red-700/70 text-red-300">
+                  <span className="w-2 h-2 rounded-full bg-red-500" />
+                  Red Dot = Injury / Niggle Flag
+                </span>
+              </div>
+            </div>
+
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={chartScope.points} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+                  <XAxis dataKey="label" stroke="#737373" fontSize={11} tickLine={false} />
+                  <YAxis domain={[0, 100]} unit="%" stroke="#737373" fontSize={11} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0a0a0a',
+                      border: '1px solid #404040',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      color: '#fff',
+                    }}
+                    formatter={(val: any, name: any, item: any) => {
+                      if (name === 'Composite Readiness' && item?.payload?.injuryFlag) {
+                        return [`${val}% (⚠ Injury Flag: ${item.payload.injuryCount})`, name];
+                      }
+                      return [`${val}%`, name];
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Line
+                    type="monotone"
+                    dataKey="readiness"
+                    name="Composite Readiness"
+                    stroke="#ffffff"
+                    strokeWidth={3}
+                    connectNulls
+                    dot={(props: any) => {
+                      const { cx, cy, payload } = props;
+                      if (cx == null || cy == null || payload?.readiness == null) {
+                        return <g key={`w-empty-${props.index}`} />;
+                      }
+                      if (payload.injuryFlag) {
+                        return (
+                          <g key={`inj-dot-${payload.date}`}>
+                            <circle cx={cx} cy={cy} r={8} fill="#ef4444" fillOpacity={0.28} />
+                            <circle cx={cx} cy={cy} r={5} fill="#ef4444" stroke="#ffffff" strokeWidth={1.5} />
+                          </g>
+                        );
+                      }
+                      return (
+                        <circle
+                          key={`w-dot-${payload.date}`}
+                          cx={cx}
+                          cy={cy}
+                          r={3.5}
+                          fill="#ffffff"
+                          stroke="#000000"
+                          strokeWidth={1.5}
+                        />
+                      );
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="sleepPct"
+                    name="Sleep"
+                    stroke="#60a5fa"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                    dot={false}
+                    connectNulls
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="sorenessPct"
+                    name="Freshness (Soreness)"
+                    stroke="#fbbf24"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                    dot={false}
+                    connectNulls
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="fatiguePct"
+                    name="Energy (Fatigue)"
+                    stroke="#a78bfa"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                    dot={false}
+                    connectNulls
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+
+        {/* LIVE DAILY READINESS ROSTER */}
+        <div className="bg-neutral-950 border border-neutral-800 rounded-3xl overflow-hidden">
+          <div className="p-6 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-black uppercase tracking-tight flex items-center gap-2.5">
+              <Activity className="w-5 h-5 text-white" />
+              Daily Readiness &amp; Load Roster
+            </h2>
+            <span className="text-[11px] font-mono text-neutral-500">
+              Sorted by: Injury Flags &rarr; ACWR Spikes &rarr; Lowest Readiness (click row to filter graphs)
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="bg-black text-neutral-500 text-[10px] font-mono uppercase tracking-widest border-b border-neutral-800">
+                <tr>
+                  <th className="px-6 py-3.5">Athlete</th>
+                  <th className="px-6 py-3.5">Cohort / Sport</th>
+                  <th className="px-6 py-3.5 text-center">Readiness</th>
+                  <th className="px-6 py-3.5 text-center">7d Load</th>
+                  <th className="px-6 py-3.5 text-center">ACWR</th>
+                  <th className="px-6 py-3.5">Flags</th>
+                  <th className="px-6 py-3.5 text-right">Last Check-In</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-900 text-sm">
+                {loadingData && rosterRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-6 py-12 text-center text-neutral-500 text-xs font-mono">
+                      <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-white" />
+                      Syncing athletes from Supabase...
+                    </td>
+                  </tr>
+                ) : rosterRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-6 py-12 text-center text-neutral-500 text-xs">
+                      No athletes found for this filter.
+                    </td>
+                  </tr>
+                ) : (
+                  rosterRows.map((row) => {
+                    const isSelected = selectedAthleteId === row.athleteId;
+                    return (
+                      <tr
+                        key={row.athleteId}
+                        onClick={() =>
+                          setSelectedAthleteId(isSelected ? 'SQUAD' : row.athleteId)
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-white/10'
+                            : 'hover:bg-neutral-900/70'
+                        }`}
+                      >
+                        <td className="px-6 py-4">
+                          <p className="font-bold text-white">{row.name}</p>
+                          <p className="text-xs text-neutral-500">{row.email}</p>
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-[10px] font-mono uppercase text-neutral-300">
+                              {row.cohort}
+                            </span>
+                            <span className="text-xs text-neutral-400">{row.sport}</span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          {row.latestReadiness !== null ? (
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black border border-neutral-800 font-mono text-xs font-bold ${
+                                row.latestReadiness >= 80
+                                  ? 'text-emerald-400'
+                                  : row.latestReadiness >= 65
+                                  ? 'text-amber-300'
+                                  : 'text-red-400'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  row.latestReadiness >= 80
+                                    ? 'bg-emerald-400'
+                                    : row.latestReadiness >= 65
+                                    ? 'bg-amber-300'
+                                    : 'bg-red-500'
+                                }`}
+                              />
+                              {row.latestReadiness}%
+                            </span>
+                          ) : (
+                            <span className="text-xs text-neutral-600 font-mono">—</span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-center font-mono text-xs text-white">
+                          {row.load7d > 0 ? `${row.load7d} AU` : '—'}
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          {row.acwr !== null ? (
+                            <span
+                              className={`px-2 py-0.5 rounded font-mono text-xs font-bold ${
+                                row.isAcwrSpike
+                                  ? 'bg-red-600/25 border border-red-500 text-red-300'
+                                  : row.acwr >= 0.8 && row.acwr <= 1.3
+                                  ? 'bg-emerald-950/80 border border-emerald-700/60 text-emerald-300'
+                                  : 'bg-amber-950/70 border border-amber-700/60 text-amber-300'
+                              }`}
+                            >
+                              {row.acwr.toFixed(2)}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-neutral-600 font-mono">—</span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex flex-wrap gap-1.5">
+                            {row.injuryFlag && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-600/25 border border-red-500 text-[10px] font-bold uppercase text-red-300">
+                                <AlertTriangle className="w-3 h-3" />
+                                Injury Flag
+                              </span>
+                            )}
+                            {row.isAcwrSpike && (
+                              <span className="px-2 py-0.5 rounded bg-amber-600/25 border border-amber-500 text-[10px] font-bold uppercase text-amber-200">
+                                Spike &gt; 1.5
+                              </span>
+                            )}
+                            {!row.injuryFlag && !row.isAcwrSpike && (
+                              <span className="text-xs text-neutral-600">Clear</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-right font-mono text-xs text-neutral-400">
+                          {row.latestWellnessDate ? formatAxisDate(row.latestWellnessDate) : 'No logs'}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
 };
 
 export default CoachDashboard;

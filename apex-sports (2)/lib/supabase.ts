@@ -455,6 +455,45 @@ export interface VideoAnalysisRecord {
   created_at?: string;
 }
 
+export interface WellnessLogRecord {
+  id: string;
+  athlete_id: string;
+  log_date: string;
+  sleep_quality: number;
+  sleep_hours: number | null;
+  soreness: number;
+  fatigue: number;
+  stress: number;
+  mood: number;
+  injury_flag: boolean;
+  notes: string | null;
+  created_at?: string;
+}
+
+export interface SessionLogRecord {
+  id: string;
+  athlete_id: string;
+  session_date: string;
+  session_type: string;
+  duration_min: number;
+  rpe: number;
+  session_load: number;
+  notes: string | null;
+  created_at?: string;
+}
+
+export const computeCompositeReadiness = (
+  log: Pick<WellnessLogRecord, 'sleep_quality' | 'soreness' | 'fatigue' | 'stress' | 'mood'>
+): number => {
+  const sum =
+    Number(log.sleep_quality || 0) +
+    Number(log.soreness || 0) +
+    Number(log.fatigue || 0) +
+    Number(log.stress || 0) +
+    Number(log.mood || 0);
+  return Math.round((sum / 25) * 100);
+};
+
 export interface SpatSubscaleScores {
   FCW: number;
   GS: number;

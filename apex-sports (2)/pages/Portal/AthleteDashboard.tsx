@@ -22,6 +22,7 @@ import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { generateTechnicalReport, generateDevelopmentReport, generateExecutiveReport, generateQuarterlyReport } from '../../services/ReportService';
 import { PortalCoaching } from '../../components/Coaching/PortalCoaching';
+import DailyCheckIn from '../../components/CheckIn/DailyCheckIn';
 import { supabase, formatSupabaseError, getAuthenticatedUserId, signOutAndClearApexCache } from '../../lib/supabase';
 
 
@@ -158,7 +159,7 @@ const AthleteDashboard: React.FC = () => {
     // Color State
     const [theme, setTheme] = useState(getThemeColors());
 
-    const [activeView, setActiveView] = useState<'home' | 'dashboard' | 'goals' | 'library' | 'reports' | 'wellness' | 'mentorship' | 'coaching' | 'pillars' | 'videolab' | 'tactical'>('home');
+    const [activeView, setActiveView] = useState<'home' | 'checkin' | 'dashboard' | 'goals' | 'library' | 'reports' | 'wellness' | 'mentorship' | 'coaching' | 'pillars' | 'videolab' | 'tactical'>('home');
     const [mentorshipInitialTab, setMentorshipInitialTab] = useState<MentorshipTab>('overview');
     const [clinicalTab, setClinicalTab] = useState<'lower' | 'upper' | 'symmetry'>('lower');
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1123,6 +1124,9 @@ const AthleteDashboard: React.FC = () => {
                             {/* HOME */}
                             <WrappedNavItem active={activeView === 'home'} onClick={() => { setActiveView('home'); setSidebarOpen(false); }} icon={Home} label="Home" theme={theme} />
 
+                            {/* DAILY CHECK-IN */}
+                            <WrappedNavItem active={activeView === 'checkin'} onClick={() => { setActiveView('checkin'); setSidebarOpen(false); }} icon={CheckSquare} label="Daily Check-In" theme={theme} />
+
                             {/* PHYSICAL RESULTS (Apex, Mentorship, Standard - Hide for pure PRG) */}
                             {(() => {
                                 const isApex = athlete.productTier === 'Apex' || (athlete?.package && athlete.package.includes('Apex'));
@@ -1348,6 +1352,13 @@ const AthleteDashboard: React.FC = () => {
                         {/* VIEW: DASHBOARD */}
                         {/* VIEW: HOME */}
                         {activeView === 'home' && renderHome()}
+
+                        {/* VIEW: DAILY CHECK-IN */}
+                        {activeView === 'checkin' && (
+                            <div className="animate-fade-in pb-20">
+                                <DailyCheckIn prgTheme={isPurePrg} />
+                            </div>
+                        )}
 
                         {/* SCIENCE OVERLAY */}
                         {showScience && <ScienceOverlay type={showScience} onClose={() => setShowScience(null)} />}

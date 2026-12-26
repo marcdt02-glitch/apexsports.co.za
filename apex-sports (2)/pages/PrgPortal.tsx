@@ -43,6 +43,7 @@ import { ApexLogo } from '../components/ApexLogo';
 import SpatQuestionnaire from '../components/Mentorship/SpatQuestionnaire';
 import SpatHistory from '../components/Mentorship/SpatHistory';
 import PrivateVideoLab from '../components/VideoLab/PrivateVideoLab';
+import DailyCheckIn from '../components/CheckIn/DailyCheckIn';
 import {
   PopiaConsentFields,
   PopiaConsentState,
@@ -86,7 +87,7 @@ const PrgPortal: React.FC = () => {
   const [profileLoading, setProfileLoading] = useState(false);
 
   // Portal Navigation & SPAT History State
-  const [activeTab, setActiveTab] = useState<'spat' | 'history' | 'videolab'>('spat');
+  const [activeTab, setActiveTab] = useState<'checkin' | 'spat' | 'history' | 'videolab'>('spat');
   const [assessments, setAssessments] = useState<SpatAssessmentRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -1478,6 +1479,18 @@ const PrgPortal: React.FC = () => {
           <div className="flex gap-2 py-2.5 overflow-x-auto">
             <button
               type="button"
+              onClick={() => setActiveTab('checkin')}
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all ${
+                activeTab === 'checkin'
+                  ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/45 shadow-md'
+                  : 'bg-[#162447]/80 border border-[#ceb888]/20 text-slate-300 hover:text-white hover:border-[#ceb888]/40'
+              }`}
+            >
+              <CheckCircle className="w-4 h-4" />
+              <span>Daily Check-In</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('spat')}
               className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all ${
                 activeTab === 'spat'
@@ -1586,7 +1599,9 @@ const PrgPortal: React.FC = () => {
           )}
         </section>
 
-        {activeTab === 'spat' ? (
+        {activeTab === 'checkin' ? (
+          <DailyCheckIn athleteId={session.user.id} prgTheme />
+        ) : activeTab === 'spat' ? (
           <SpatQuestionnaire
             athleteName={fullName}
             tier={profile.access_tier || 'pilot'}
