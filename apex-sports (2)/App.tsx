@@ -15,7 +15,7 @@ import Services from './pages/Services';
 import ApexLab from './pages/ApexLab';
 import WelcomeAthlete from './pages/WelcomeAthlete';
 
-import { DataProvider, useData } from './context/DataContext';
+import { DataProvider } from './context/DataContext';
 import AdminUpload from './pages/Admin/AdminUpload';
 import AthleteDashboard from './pages/Portal/AthleteDashboard';
 import TeamDashboard from './pages/Portal/TeamDashboard';
@@ -30,11 +30,9 @@ import UpdatePassword from './pages/UpdatePassword';
 import {
   supabase,
   isSupabaseConfigured,
-  AthleteProfile,
-  getPostAuthDestination,
   PENDING_ACCESS_CODE_STORAGE_KEY,
+  PENDING_AUTH_INTENT_STORAGE_KEY,
 } from './lib/supabase';
-import { profileNeedsPopiaConsent } from './components/PopiaConsentFields';
 
 // Wrapper to handle scroll to top on route change
 const ScrollToTop = () => {
@@ -47,11 +45,10 @@ const ScrollToTop = () => {
   return null;
 };
 
-// Fallback handler if Supabase OAuth redirects to Site URL (/) instead of /portal
+// Fallback handler if Supabase OAuth redirects to Site URL (/) instead of /login or /portal
 const OAuthCallbackRouter: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { upsertSupabasePrgAthlete } = useData();
 
   useEffect(() => {
     if (!isSupabaseConfigured || location.pathname !== '/') return;
@@ -73,63 +70,26 @@ const OAuthCallbackRouter: React.FC = () => {
       return;
     }
 
+    // Always route OAuth callbacks through /login so required team code verification runs cleanly
     let active = true;
-
-    const routeUser = async (userId: string) => {
-      try {
-        // If a Google OAuth user entered an optional Access/Club Code before redirecting, let /portal validate & persist it
-        let hasPendingCode = false;
-        try {
-          hasPendingCode = Boolean(sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY)?.trim());
-        } catch {
-          hasPendingCode = false;
-        }
-        if (hasPendingCode) {
-          navigate('/portal', { replace: true });
-          return;
-        }
-
-        const { data } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', userId)
-          .maybeSingle();
-
-        if (!active) return;
-
-        if (!data) {
-          navigate('/portal', { replace: true });
-          return;
-        }
-
-        const loadedProfile = data as AthleteProfile;
-        if (profileNeedsPopiaConsent(loadedProfile)) {
-          navigate('/portal', { replace: true });
-          return;
-        }
-
-        upsertSupabasePrgAthlete(loadedProfile);
-        const destination = getPostAuthDestination(loadedProfile, {
-          signedInFromPrg: false,
-        });
-        navigate(destination, { replace: true });
-      } catch (err) {
-        console.error('OAuth callback routing failed:', err);
-        if (active) navigate('/portal', { replace: true });
-      }
+    const forwardToLogin = () => {
+      if (!active) return;
+      const hasPending = Boolean(
+        sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY) ||
+          sessionStorage.getItem(PENDING_AUTH_INTENT_STORAGE_KEY)
+      );
+      navigate(hasPending ? '/login' : '/login', { replace: true });
     };
 
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user && active) {
-        routeUser(session.user.id);
-      }
+      if (session?.user) forwardToLogin();
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user && active) {
-        routeUser(session.user.id);
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
+        forwardToLogin();
       }
     });
 
@@ -137,7 +97,7 @@ const OAuthCallbackRouter: React.FC = () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [location.pathname, location.search, location.hash, navigate, upsertSupabasePrgAthlete]);
+  }, [location.pathname, location.search, location.hash, navigate]);
 
   return null;
 };

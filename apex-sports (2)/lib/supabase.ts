@@ -155,6 +155,7 @@ export interface AthleteProfile {
   cohort_code: string | null;
   access_tier: string | null;
   role?: string | null;
+  is_super_admin?: boolean | null;
   popia_consent?: boolean | null;
   popia_consent_at?: string | null;
   video_analysis_consent?: boolean | null;
@@ -166,6 +167,181 @@ export interface AthleteProfile {
 
 export const PRG_CAMP_ACCESS_CODE = 'PRGHPCAMP2027' as const;
 export const PENDING_ACCESS_CODE_STORAGE_KEY = 'apex_pending_access_code' as const;
+export const PENDING_AUTH_INTENT_STORAGE_KEY = 'apex_pending_auth_intent' as const;
+export const ACTIVE_TEAM_STORAGE_KEY = 'apex_active_team' as const;
+
+const COACH_ADMIN_EMAILS = new Set([
+  'admin@apexsports.co.za',
+  'marc@apexsports.co.za',
+  'performance@apexsports.co.za',
+]);
+
+export interface TeamRecord {
+  id: string;
+  name: string;
+  sport: string;
+  player_code: string;
+  coach_code: string;
+  route_override: string | null;
+  created_at?: string;
+}
+
+export interface TeamAccessResult {
+  team_id: string;
+  team_name: string;
+  role: 'athlete' | 'coach';
+  route_override: string | null;
+}
+
+export interface ActiveTeamSession extends TeamAccessResult {
+  code?: string;
+}
+
+export const readActiveTeamSession = (): ActiveTeamSession | null => {
+  try {
+    const raw = sessionStorage.getItem(ACTIVE_TEAM_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.team_id && parsed.team_name && parsed.role) {
+      return parsed as ActiveTeamSession;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeActiveTeamSession = (team: ActiveTeamSession | null): void => {
+  try {
+    if (team) {
+      sessionStorage.setItem(ACTIVE_TEAM_STORAGE_KEY, JSON.stringify(team));
+    } else {
+      sessionStorage.removeItem(ACTIVE_TEAM_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+export const consumePendingAuthIntent = (): 'signin' | 'signup' | null => {
+  let raw = '';
+  try {
+    raw = sessionStorage.getItem(PENDING_AUTH_INTENT_STORAGE_KEY) || '';
+    sessionStorage.removeItem(PENDING_AUTH_INTENT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return raw === 'signup' ? 'signup' : raw === 'signin' ? 'signin' : null;
+};
+
+export const writePendingAuthIntent = (intent: 'signin' | 'signup' | null): void => {
+  try {
+    if (intent) {
+      sessionStorage.setItem(PENDING_AUTH_INTENT_STORAGE_KEY, intent);
+    } else {
+      sessionStorage.removeItem(PENDING_AUTH_INTENT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+export const isSuperAdminUser = (
+  profile?: Partial<Pick<AthleteProfile, 'email' | 'is_super_admin'>> | null,
+  user?: { email?: string | null } | null
+): boolean => {
+  if (profile?.is_super_admin) return true;
+  const email = (profile?.email || user?.email || '').trim().toLowerCase();
+  return Boolean(email && COACH_ADMIN_EMAILS.has(email));
+};
+
+export const redeemTeamCode = async (
+  rawCode: string
+): Promise<{ data: TeamAccessResult | null; error: string | null }> => {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) {
+    return { data: null, error: 'Please enter your Team / Access Code.' };
+  }
+
+  const { data, error } = await supabase.rpc('redeem_team_code', {
+    input_code: normalized,
+  });
+
+  if (error) {
+    console.error('[Supabase RPC] redeem_team_code failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    return {
+      data: null,
+      error: error.message || 'Invalid team access code.',
+    };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row?.team_id) {
+    return { data: null, error: 'Invalid team access code.' };
+  }
+
+  return {
+    data: {
+      team_id: row.team_id,
+      team_name: row.team_name,
+      role: row.role === 'coach' ? 'coach' : 'athlete',
+      route_override: row.route_override || null,
+    },
+    error: null,
+  };
+};
+
+export const verifyUserTeamCode = async (
+  rawCode: string
+): Promise<{ data: TeamAccessResult | null; error: string | null }> => {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) {
+    return {
+      data: null,
+      error: 'Access denied: this code is not associated with your account.',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('verify_user_team_code', {
+    input_code: normalized,
+  });
+
+  if (error) {
+    console.error('[Supabase RPC] verify_user_team_code failed:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    return {
+      data: null,
+      error: 'Access denied: this code is not associated with your account.',
+    };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row?.team_id) {
+    return {
+      data: null,
+      error: 'Access denied: this code is not associated with your account.',
+    };
+  }
+
+  return {
+    data: {
+      team_id: row.team_id,
+      team_name: row.team_name,
+      role: row.role === 'coach' ? 'coach' : 'athlete',
+      route_override: row.route_override || null,
+    },
+    error: null,
+  };
+};
 
 export const consumePendingAccessCode = (): string => {
   let raw = '';
@@ -219,12 +395,6 @@ export const signOutAndClearApexCache = async (): Promise<void> => {
   clearApexCachedStorage();
 };
 
-const COACH_ADMIN_EMAILS = new Set([
-  'admin@apexsports.co.za',
-  'marc@apexsports.co.za',
-  'performance@apexsports.co.za',
-]);
-
 export const isPrgCohortCode = (code?: string | null): boolean => {
   if (!code) return false;
   return code.trim().toUpperCase() === PRG_CAMP_ACCESS_CODE;
@@ -238,9 +408,10 @@ export const isPrgProfile = (
 };
 
 export const isCoachOrAdmin = (
-  profile?: Partial<Pick<AthleteProfile, 'email' | 'role' | 'access_tier'>> | null,
+  profile?: Partial<Pick<AthleteProfile, 'email' | 'role' | 'access_tier' | 'is_super_admin'>> | null,
   user?: { email?: string | null; app_metadata?: Record<string, any> | null } | null
 ): boolean => {
+  if (profile?.is_super_admin) return true;
   const email = (profile?.email || user?.email || '').trim().toLowerCase();
   if (email && COACH_ADMIN_EMAILS.has(email)) return true;
 

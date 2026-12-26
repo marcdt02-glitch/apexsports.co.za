@@ -14,6 +14,11 @@ import {
   HeartPulse,
   ArrowLeft,
   Flag,
+  Plus,
+  Copy,
+  Check,
+  KeyRound,
+  Link2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -34,13 +39,29 @@ import {
   AthleteProfile,
   WellnessLogRecord,
   SessionLogRecord,
+  TeamRecord,
+  PRIMARY_SPORT_OPTIONS,
   computeCompositeReadiness,
-  isCoachOrAdmin,
-  isPrgProfile,
-  PRG_CAMP_ACCESS_CODE,
+  isSuperAdminUser,
+  readActiveTeamSession,
+  writeActiveTeamSession,
   formatSupabaseError,
   signOutAndClearApexCache,
 } from '../../lib/supabase';
+
+interface MyTeamSummary {
+  team_id: string;
+  team_name: string;
+  sport: string;
+  role: 'athlete' | 'coach';
+  route_override: string | null;
+}
+
+interface TeamMembershipRow {
+  team_id: string;
+  user_id: string;
+  role: 'athlete' | 'coach';
+}
 
 interface DailyChartPoint {
   date: string;
@@ -61,7 +82,7 @@ interface RosterRow {
   name: string;
   email: string;
   sport: string;
-  cohort: string;
+  teamLabel: string;
   latestReadiness: number | null;
   latestWellnessDate: string | null;
   injuryFlag: boolean;
@@ -98,16 +119,26 @@ const buildDateSequence = (days: number): string[] => {
   return dates;
 };
 
+const generateTeamCodes = (teamName: string): { playerCode: string; coachCode: string } => {
+  const cleaned = teamName
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '')
+    .slice(0, 10) || 'APEX';
+  const suffix = String(Math.floor(100 + Math.random() * 900));
+  return {
+    playerCode: `${cleaned}${suffix}`,
+    coachCode: `${cleaned.slice(0, 8)}COACH${suffix}`,
+  };
+};
+
 const computeSeriesFromLogs = (
   wellnessLogs: WellnessLogRecord[],
   sessionLogs: SessionLogRecord[],
   athleteCount: number
 ): { points: DailyChartPoint[]; latestAcwr: number | null; load7dTotal: number } => {
-  // 42-day calculation window -> display last 14 days with exact 28-day chronic baseline
   const allDates = buildDateSequence(42);
   const divisor = Math.max(1, athleteCount);
 
-  // Sum daily session loads per date
   const dailyLoadSumByDate: Record<string, number> = {};
   sessionLogs.forEach((s) => {
     const load =
@@ -116,14 +147,12 @@ const computeSeriesFromLogs = (
       (dailyLoadSumByDate[s.session_date] || 0) + load;
   });
 
-  // Group wellness logs per date
   const wellnessByDate: Record<string, WellnessLogRecord[]> = {};
   wellnessLogs.forEach((w) => {
     if (!wellnessByDate[w.log_date]) wellnessByDate[w.log_date] = [];
     wellnessByDate[w.log_date].push(w);
   });
 
-  // Per-athlete average daily load for each date in the 42-day window
   const avgDailyLoads = allDates.map(
     (date) => (dailyLoadSumByDate[date] || 0) / divisor
   );
@@ -131,13 +160,11 @@ const computeSeriesFromLogs = (
   const fullPoints: DailyChartPoint[] = allDates.map((date, idx) => {
     const dailyLoad = Math.round(avgDailyLoads[idx]);
 
-    // 7-day rolling mean (Acute)
     const acuteStart = Math.max(0, idx - 6);
     const acuteSlice = avgDailyLoads.slice(acuteStart, idx + 1);
     const acuteAvg =
       acuteSlice.reduce((sum, v) => sum + v, 0) / Math.max(1, acuteSlice.length);
 
-    // 28-day rolling mean (Chronic)
     const chronicStart = Math.max(0, idx - 27);
     const chronicSlice = avgDailyLoads.slice(chronicStart, idx + 1);
     const chronicAvg =
@@ -200,71 +227,161 @@ const computeSeriesFromLogs = (
 const CoachDashboard: React.FC = () => {
   const navigate = useNavigate();
 
+  // Auth & Team Scope State
   const [authChecking, setAuthChecking] = useState(true);
   const [signedInUserId, setSignedInUserId] = useState<string | null>(null);
-  const [coachProfile, setCoachProfile] = useState<AthleteProfile | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isAuthorizedCoach, setIsAuthorizedCoach] = useState(false);
+  const [activeTeamId, setActiveTeamId] = useState<string>('ALL');
+  const [activeTeamName, setActiveTeamName] = useState<string>('All Teams');
 
+  // Team & Telemetry Data
+  const [allTeams, setAllTeams] = useState<TeamRecord[]>([]);
+  const [coachedTeams, setCoachedTeams] = useState<MyTeamSummary[]>([]);
+  const [memberships, setMemberships] = useState<TeamMembershipRow[]>([]);
   const [profiles, setProfiles] = useState<AthleteProfile[]>([]);
   const [wellnessLogs, setWellnessLogs] = useState<WellnessLogRecord[]>([]);
   const [sessionLogs, setSessionLogs] = useState<SessionLogRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-
-  const [cohortFilter, setCohortFilter] = useState<string>('ALL');
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>('SQUAD');
 
-  const fetchCoachDataset = useCallback(async () => {
-    setLoadingData(true);
-    setFetchError(null);
-    try {
-      const sinceDate = getLocalIsoDate(42);
+  // Super Admin "Teams & Codes" Creator State
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamSport, setNewTeamSport] = useState<string>(PRIMARY_SPORT_OPTIONS[0]);
+  const [newPlayerCode, setNewPlayerCode] = useState('');
+  const [newCoachCode, setNewCoachCode] = useState('');
+  const [newRouteOverride, setNewRouteOverride] = useState('');
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  const [teamCreateError, setTeamCreateError] = useState<string | null>(null);
+  const [teamCreateSuccess, setTeamCreateSuccess] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-      const [profilesRes, wellnessRes, sessionsRes] = await Promise.all([
-        supabase
+  const inviteBaseUrl = 'https://apexsports.co.za/login?code=';
+
+  const copyToClipboard = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2500);
+    } catch {
+      window.prompt('Copy invite link:', text);
+    }
+  };
+
+  const fetchScopedCoachData = useCallback(
+    async (scopeTeamId: string, superAdminFlag: boolean) => {
+      setLoadingData(true);
+      setFetchError(null);
+      try {
+        const sinceDate = getLocalIsoDate(42);
+        const errs: string[] = [];
+
+        // Super Admin: also fetch full public.teams list for "Teams & Codes" & team switcher
+        if (superAdminFlag) {
+          const { data: teamsData, error: teamsErr } = await supabase
+            .from('teams')
+            .select('*')
+            .order('created_at', { ascending: false });
+          if (teamsErr) {
+            errs.push(formatSupabaseError('teams.select', teamsErr));
+          } else {
+            setAllTeams((teamsData as TeamRecord[]) || []);
+          }
+        }
+
+        // Fetch memberships scoped to activeTeamId (or all teams if super admin viewing ALL)
+        let membershipQuery = supabase
+          .from('team_memberships')
+          .select('team_id, user_id, role');
+
+        if (scopeTeamId !== 'ALL') {
+          membershipQuery = membershipQuery.eq('team_id', scopeTeamId);
+        }
+
+        const { data: membershipRows, error: membershipErr } = await membershipQuery;
+        if (membershipErr) {
+          errs.push(formatSupabaseError('team_memberships.select', membershipErr));
+          setMemberships([]);
+        } else {
+          setMemberships((membershipRows as TeamMembershipRow[]) || []);
+        }
+
+        const athleteIdsForTeam = Array.from(
+          new Set(
+            ((membershipRows as TeamMembershipRow[]) || [])
+              .filter((m) => m.role === 'athlete')
+              .map((m) => m.user_id)
+          )
+        );
+
+        // If scoped to a specific team and it has 0 athletes yet, avoid unnecessary broad queries
+        if (scopeTeamId !== 'ALL' && athleteIdsForTeam.length === 0) {
+          setProfiles([]);
+          setWellnessLogs([]);
+          setSessionLogs([]);
+          if (errs.length > 0) setFetchError(errs.join(' | '));
+          return;
+        }
+
+        let profilesQuery = supabase
           .from('profiles')
           .select('*')
-          .order('first_name', { ascending: true }),
-        supabase
+          .order('first_name', { ascending: true });
+        let wellnessQuery = supabase
           .from('wellness_logs')
           .select('*')
           .gte('log_date', sinceDate)
-          .order('log_date', { ascending: false }),
-        supabase
+          .order('log_date', { ascending: false });
+        let sessionsQuery = supabase
           .from('session_logs')
           .select('*')
           .gte('session_date', sinceDate)
-          .order('session_date', { ascending: false }),
-      ]);
+          .order('session_date', { ascending: false });
 
-      const errs: string[] = [];
-      if (profilesRes.error) {
-        errs.push(formatSupabaseError('profiles.select(coach)', profilesRes.error));
-      } else {
-        setProfiles((profilesRes.data as AthleteProfile[]) || []);
-      }
+        if (scopeTeamId !== 'ALL') {
+          profilesQuery = profilesQuery.in('id', athleteIdsForTeam);
+          wellnessQuery = wellnessQuery.in('athlete_id', athleteIdsForTeam);
+          sessionsQuery = sessionsQuery.in('athlete_id', athleteIdsForTeam);
+        }
 
-      if (wellnessRes.error) {
-        errs.push(formatSupabaseError('wellness_logs.select(coach)', wellnessRes.error));
-      } else {
-        setWellnessLogs((wellnessRes.data as WellnessLogRecord[]) || []);
-      }
+        const [profilesRes, wellnessRes, sessionsRes] = await Promise.all([
+          profilesQuery,
+          wellnessQuery,
+          sessionsQuery,
+        ]);
 
-      if (sessionsRes.error) {
-        errs.push(formatSupabaseError('session_logs.select(coach)', sessionsRes.error));
-      } else {
-        setSessionLogs((sessionsRes.data as SessionLogRecord[]) || []);
-      }
+        if (profilesRes.error) {
+          errs.push(formatSupabaseError('profiles.select(coach)', profilesRes.error));
+        } else {
+          setProfiles((profilesRes.data as AthleteProfile[]) || []);
+        }
 
-      if (errs.length > 0) {
-        setFetchError(errs.join(' | '));
+        if (wellnessRes.error) {
+          errs.push(formatSupabaseError('wellness_logs.select(coach)', wellnessRes.error));
+        } else {
+          setWellnessLogs((wellnessRes.data as WellnessLogRecord[]) || []);
+        }
+
+        if (sessionsRes.error) {
+          errs.push(formatSupabaseError('session_logs.select(coach)', sessionsRes.error));
+        } else {
+          setSessionLogs((sessionsRes.data as SessionLogRecord[]) || []);
+        }
+
+        if (errs.length > 0) {
+          setFetchError(errs.join(' | '));
+        }
+      } catch (err: any) {
+        setFetchError(formatSupabaseError('coach_dashboard.fetch.catch', err));
+      } finally {
+        setLoadingData(false);
       }
-    } catch (err: any) {
-      setFetchError(formatSupabaseError('coach_dashboard.fetch.catch', err));
-    } finally {
-      setLoadingData(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -296,14 +413,59 @@ const CoachDashboard: React.FC = () => {
 
         if (!mounted) return;
         const prof = (myProfile as AthleteProfile | null) || null;
-        setCoachProfile(prof);
-        const allowed = isCoachOrAdmin(prof, session.user);
-        setIsAuthorizedCoach(allowed);
+        const superAdmin = isSuperAdminUser(prof, session.user);
+        setIsSuperAdmin(superAdmin);
+
+        // Fetch teams where this user holds a coach membership
+        const { data: myTeamsData } = await supabase.rpc('get_my_teams');
+        if (!mounted) return;
+        const myCoachTeams = ((myTeamsData as MyTeamSummary[]) || []).filter(
+          (t) => t.role === 'coach'
+        );
+        setCoachedTeams(myCoachTeams);
+
+        const storedTeam = readActiveTeamSession();
+        const hasCoachAccess = superAdmin || myCoachTeams.length > 0 || storedTeam?.role === 'coach';
+        setIsAuthorizedCoach(hasCoachAccess);
         setAuthChecking(false);
 
-        if (allowed) {
-          await fetchCoachDataset();
+        if (!hasCoachAccess) return;
+
+        let initialTeamId = 'ALL';
+        let initialTeamName = 'All Teams';
+
+        if (superAdmin) {
+          if (storedTeam?.team_id) {
+            initialTeamId = storedTeam.team_id;
+            initialTeamName = storedTeam.team_name;
+          } else {
+            initialTeamId = 'ALL';
+            initialTeamName = 'All Teams';
+          }
+        } else {
+          // Non-super-admin coaches MUST be strictly scoped to their login code's team_id
+          const verifiedStored = storedTeam
+            ? myCoachTeams.find((t) => t.team_id === storedTeam.team_id)
+            : null;
+          const resolvedTeam = verifiedStored || myCoachTeams[0] || null;
+          if (!resolvedTeam) {
+            setIsAuthorizedCoach(false);
+            return;
+          }
+          initialTeamId = resolvedTeam.team_id;
+          initialTeamName = resolvedTeam.team_name;
+          writeActiveTeamSession({
+            team_id: resolvedTeam.team_id,
+            team_name: resolvedTeam.team_name,
+            role: 'coach',
+            route_override: resolvedTeam.route_override,
+            code: storedTeam?.code,
+          });
         }
+
+        setActiveTeamId(initialTeamId);
+        setActiveTeamName(initialTeamName);
+        await fetchScopedCoachData(initialTeamId, superAdmin);
       } catch (err: any) {
         if (mounted) {
           setFetchError(formatSupabaseError('coach_dashboard.auth', err));
@@ -316,31 +478,118 @@ const CoachDashboard: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [fetchCoachDataset]);
+  }, [fetchScopedCoachData]);
 
-  // Unique sports for filter chips
-  const availableSports = useMemo(() => {
-    const set = new Set<string>();
-    profiles.forEach((p) => {
-      if (p.primary_sport) set.add(p.primary_sport);
+  const handleTeamSwitch = async (nextTeamId: string) => {
+    if (!isSuperAdmin) return;
+    setSelectedAthleteId('SQUAD');
+    setActiveTeamId(nextTeamId);
+    if (nextTeamId === 'ALL') {
+      setActiveTeamName('All Teams');
+      writeActiveTeamSession(null);
+    } else {
+      const matched = allTeams.find((t) => t.id === nextTeamId);
+      setActiveTeamName(matched?.name || 'Team');
+      if (matched) {
+        writeActiveTeamSession({
+          team_id: matched.id,
+          team_name: matched.name,
+          role: 'coach',
+          route_override: matched.route_override,
+        });
+      }
+    }
+    await fetchScopedCoachData(nextTeamId, true);
+  };
+
+  const handleCreateTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTeamCreateError(null);
+    setTeamCreateSuccess(null);
+
+    const cleanName = newTeamName.trim();
+    const generated = generateTeamCodes(cleanName);
+    const cleanPlayerCode = (newPlayerCode.trim() || generated.playerCode).toUpperCase();
+    const cleanCoachCode = (newCoachCode.trim() || generated.coachCode).toUpperCase();
+    const cleanRouteOverride = newRouteOverride.trim() || null;
+
+    if (!cleanName) {
+      setTeamCreateError('Please enter a Team / Client Name.');
+      return;
+    }
+
+    if (cleanPlayerCode.length < 4 || cleanCoachCode.length < 4) {
+      setTeamCreateError('Player code and coach code must each be at least 4 characters.');
+      return;
+    }
+
+    if (cleanPlayerCode === cleanCoachCode) {
+      setTeamCreateError('Player code and coach code must be different.');
+      return;
+    }
+
+    setCreatingTeam(true);
+    try {
+      const { data, error } = await supabase
+        .from('teams')
+        .insert({
+          name: cleanName,
+          sport: newTeamSport,
+          player_code: cleanPlayerCode,
+          coach_code: cleanCoachCode,
+          route_override: cleanRouteOverride,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        setTeamCreateError(formatSupabaseError('teams.insert', error));
+        return;
+      }
+
+      const created = data as TeamRecord;
+      setAllTeams((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
+      setNewTeamName('');
+      setNewPlayerCode('');
+      setNewCoachCode('');
+      setNewRouteOverride('');
+      setTeamCreateSuccess(
+        `Created "${created.name}" — Player: ${created.player_code} · Coach: ${created.coach_code}`
+      );
+    } catch (err: any) {
+      setTeamCreateError(formatSupabaseError('teams.insert.catch', err));
+    } finally {
+      setCreatingTeam(false);
+    }
+  };
+
+  // Map userId -> team name for All Teams view
+  const teamNameById = useMemo(() => {
+    const map: Record<string, string> = {};
+    allTeams.forEach((t) => {
+      map[t.id] = t.name;
     });
-    return Array.from(set).sort();
-  }, [profiles]);
-
-  // Filtered squad profiles
-  const filteredProfiles = useMemo(() => {
-    return profiles.filter((p) => {
-      if (cohortFilter === 'ALL') return true;
-      if (cohortFilter === PRG_CAMP_ACCESS_CODE) return isPrgProfile(p);
-      return p.primary_sport === cohortFilter;
+    coachedTeams.forEach((t) => {
+      map[t.team_id] = t.team_name;
     });
-  }, [profiles, cohortFilter]);
+    return map;
+  }, [allTeams, coachedTeams]);
 
-  // Build per-athlete roster stats
+  const userTeamNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    memberships.forEach((m) => {
+      if (m.role === 'athlete' && teamNameById[m.team_id]) {
+        map[m.user_id] = teamNameById[m.team_id];
+      }
+    });
+    return map;
+  }, [memberships, teamNameById]);
+
+  // Build per-athlete roster stats strictly for scoped profiles
   const rosterRows: RosterRow[] = useMemo(() => {
     const sevenDaysAgo = getLocalIsoDate(6);
 
-    return filteredProfiles
+    return profiles
       .map((p) => {
         const myWellness = wellnessLogs.filter((w) => w.athlete_id === p.id);
         const mySessions = sessionLogs.filter((s) => s.athlete_id === p.id);
@@ -363,7 +612,10 @@ const CoachDashboard: React.FC = () => {
           name: fullName,
           email: p.email,
           sport: p.primary_sport || 'General',
-          cohort: (p.access_code || p.cohort_code || '').trim() || 'Standard',
+          teamLabel:
+            activeTeamId !== 'ALL'
+              ? activeTeamName
+              : userTeamNameMap[p.id] || (p.access_code || p.cohort_code || 'Unassigned'),
           latestReadiness: latestW ? computeCompositeReadiness(latestW) : null,
           latestWellnessDate: latestW?.log_date || null,
           injuryFlag: Boolean(recentInjury),
@@ -375,23 +627,22 @@ const CoachDashboard: React.FC = () => {
         };
       })
       .sort((a, b) => {
-        // Priority sort: Injury Flag -> ACWR > 1.5 Spike -> Lowest Readiness
         if (a.injuryFlag !== b.injuryFlag) return a.injuryFlag ? -1 : 1;
         if (a.isAcwrSpike !== b.isAcwrSpike) return a.isAcwrSpike ? -1 : 1;
         const rA = a.latestReadiness ?? 999;
         const rB = b.latestReadiness ?? 999;
         return rA - rB;
       });
-  }, [filteredProfiles, wellnessLogs, sessionLogs]);
+  }, [profiles, wellnessLogs, sessionLogs, activeTeamId, activeTeamName, userTeamNameMap]);
 
   // Active logs for the 3 charts (Squad Average vs Selected Athlete)
   const chartScope = useMemo(() => {
-    const filteredIds = new Set(filteredProfiles.map((p) => p.id));
+    const profileIdSet = new Set(profiles.map((p) => p.id));
 
-    if (selectedAthleteId !== 'SQUAD' && filteredIds.has(selectedAthleteId)) {
+    if (selectedAthleteId !== 'SQUAD' && profileIdSet.has(selectedAthleteId)) {
       const w = wellnessLogs.filter((item) => item.athlete_id === selectedAthleteId);
       const s = sessionLogs.filter((item) => item.athlete_id === selectedAthleteId);
-      const selected = filteredProfiles.find((p) => p.id === selectedAthleteId);
+      const selected = profiles.find((p) => p.id === selectedAthleteId);
       const name = selected
         ? [selected.first_name, selected.last_name].filter(Boolean).join(' ') || selected.email
         : 'Selected Athlete';
@@ -401,33 +652,29 @@ const CoachDashboard: React.FC = () => {
       };
     }
 
-    const w = wellnessLogs.filter((item) => filteredIds.has(item.athlete_id));
-    const s = sessionLogs.filter((item) => filteredIds.has(item.athlete_id));
-    // Count athletes who have logged at least one session in the window so squad averages aren't diluted by inactive accounts
-    const activeSessionAthletes = new Set(s.map((item) => item.athlete_id)).size;
+    const activeSessionAthletes = new Set(sessionLogs.map((item) => item.athlete_id)).size;
     return {
-      label:
-        cohortFilter === 'ALL'
-          ? 'Squad Average'
-          : `${cohortFilter} Average`,
-      ...computeSeriesFromLogs(w, s, Math.max(1, activeSessionAthletes)),
+      label: `${activeTeamName} Average`,
+      ...computeSeriesFromLogs(
+        wellnessLogs,
+        sessionLogs,
+        Math.max(1, activeSessionAthletes)
+      ),
     };
-  }, [filteredProfiles, wellnessLogs, sessionLogs, selectedAthleteId, cohortFilter]);
+  }, [profiles, wellnessLogs, sessionLogs, selectedAthleteId, activeTeamName]);
 
   const todayIso = getLocalIsoDate(0);
-  const checkInsToday = useMemo(() => {
-    const ids = new Set(filteredProfiles.map((p) => p.id));
-    return wellnessLogs.filter(
-      (w) => ids.has(w.athlete_id) && w.log_date === todayIso
-    ).length;
-  }, [filteredProfiles, wellnessLogs, todayIso]);
+  const checkInsToday = useMemo(
+    () => wellnessLogs.filter((w) => w.log_date === todayIso).length,
+    [wellnessLogs, todayIso]
+  );
 
   const activeInjuryRows = rosterRows.filter((r) => r.injuryFlag);
   const activeSpikeRows = rosterRows.filter((r) => r.isAcwrSpike);
 
   const handleSignOut = async () => {
     await signOutAndClearApexCache();
-    navigate('/portal', { replace: true });
+    navigate('/login', { replace: true });
   };
 
   // --- Loading ---
@@ -454,14 +701,14 @@ const CoachDashboard: React.FC = () => {
             </p>
             <h1 className="text-2xl font-black mt-1">Sign In Required</h1>
             <p className="text-sm text-neutral-400 mt-2">
-              Sign in with your coach or admin account to view live athlete readiness, sRPE load, and ACWR analytics.
+              Sign in at <code className="text-white">/login</code> with your team coach code to access your squad dashboard.
             </p>
           </div>
           <Link
-            to="/portal"
+            to="/login"
             className="w-full py-3.5 px-5 rounded-xl bg-white text-black font-bold text-xs uppercase tracking-widest inline-flex items-center justify-center hover:bg-neutral-200 transition-colors"
           >
-            Go to Sign In
+            Go to Portal Sign In
           </Link>
         </div>
       </div>
@@ -477,8 +724,7 @@ const CoachDashboard: React.FC = () => {
           <div>
             <h1 className="text-2xl font-black">Coach Access Restricted</h1>
             <p className="text-sm text-neutral-400 mt-2 leading-relaxed">
-              The <code className="text-white">/coach</code> dashboard is restricted to accounts with{' '}
-              <code className="text-white">profiles.role IN (&apos;coach&apos;, &apos;admin&apos;)</code>.
+              The <code className="text-white">/coach</code> dashboard is restricted to verified team coaches and super admins.
             </p>
           </div>
           <div className="flex flex-col gap-2">
@@ -509,11 +755,21 @@ const CoachDashboard: React.FC = () => {
           <div className="flex items-center gap-3">
             <img src="/images/logo.png" alt="Apex Sports" className="w-9 h-9 object-contain" />
             <div>
-              <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-neutral-400">
-                Apex Sports &middot; Live Supabase Telemetry
-              </p>
-              <h1 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white">
-                Coach Command Center
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-neutral-400">
+                  Coach Command Center
+                </p>
+                <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-mono font-bold uppercase">
+                  {activeTeamName}
+                </span>
+                {isSuperAdmin && (
+                  <span className="px-2 py-0.5 rounded bg-neutral-900 border border-neutral-700 text-[10px] font-mono uppercase text-neutral-300">
+                    Super Admin
+                  </span>
+                )}
+              </div>
+              <h1 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white mt-0.5">
+                {activeTeamId === 'ALL' ? 'All Client Teams' : activeTeamName}
               </h1>
             </div>
           </div>
@@ -521,7 +777,7 @@ const CoachDashboard: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={fetchCoachDataset}
+              onClick={() => fetchScopedCoachData(activeTeamId, isSuperAdmin)}
               disabled={loadingData}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:text-white hover:border-neutral-600 transition-colors"
             >
@@ -561,32 +817,48 @@ const CoachDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* Filters Row */}
+        {/* Team Scope & Athlete Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-neutral-950 border border-neutral-800 rounded-2xl p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mr-1">
-              Cohort / Sport:
+              Active Team Scope:
             </span>
-            {['ALL', PRG_CAMP_ACCESS_CODE, ...availableSports].map((filter) => {
-              const active = cohortFilter === filter;
-              return (
+            {isSuperAdmin ? (
+              <>
                 <button
-                  key={filter}
                   type="button"
-                  onClick={() => {
-                    setCohortFilter(filter);
-                    setSelectedAthleteId('SQUAD');
-                  }}
+                  onClick={() => handleTeamSwitch('ALL')}
                   className={`px-3 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${
-                    active
+                    activeTeamId === 'ALL'
                       ? 'bg-white text-black border-white'
                       : 'bg-black text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-600'
                   }`}
                 >
-                  {filter === 'ALL' ? 'All Athletes' : filter}
+                  All Teams
                 </button>
-              );
-            })}
+                {allTeams.map((team) => {
+                  const active = activeTeamId === team.id;
+                  return (
+                    <button
+                      key={team.id}
+                      type="button"
+                      onClick={() => handleTeamSwitch(team.id)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${
+                        active
+                          ? 'bg-white text-black border-white'
+                          : 'bg-black text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-600'
+                      }`}
+                    >
+                      {team.name}
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              <span className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold uppercase tracking-wider">
+                {activeTeamName} (Locked to Login Code)
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -602,7 +874,7 @@ const CoachDashboard: React.FC = () => {
               onChange={(e) => setSelectedAthleteId(e.target.value)}
               className="bg-black border border-neutral-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-white"
             >
-              <option value="SQUAD">Squad Average ({filteredProfiles.length})</option>
+              <option value="SQUAD">Squad Average ({profiles.length})</option>
               {rosterRows.map((row) => (
                 <option key={row.athleteId} value={row.athleteId}>
                   {row.name} ({row.sport})
@@ -626,22 +898,22 @@ const CoachDashboard: React.FC = () => {
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
             <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5" />
-              Athletes in View
+              Team Athletes
             </p>
-            <p className="text-3xl font-black text-white mt-2">{filteredProfiles.length}</p>
+            <p className="text-3xl font-black text-white mt-2">{profiles.length}</p>
             <p className="text-xs text-neutral-400 mt-1">{checkInsToday} checked in today</p>
           </div>
 
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
             <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
               <Flame className="w-3.5 h-3.5" />
-              7-Day Load ({chartScope.label})
+              7-Day Load
             </p>
             <p className="text-3xl font-black text-white mt-2">
               {chartScope.load7dTotal.toLocaleString()}{' '}
               <span className="text-sm font-mono text-neutral-500">AU</span>
             </p>
-            <p className="text-xs text-neutral-400 mt-1">RPE &times; Duration cumulative</p>
+            <p className="text-xs text-neutral-400 mt-1 truncate">{chartScope.label}</p>
           </div>
 
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
@@ -670,7 +942,7 @@ const CoachDashboard: React.FC = () => {
               )}
             </div>
             <p className="text-xs text-neutral-400 mt-1">
-              Optimal: 0.8–1.3 &middot; {activeSpikeRows.length} squad spike(s)
+              Optimal: 0.8–1.3 &middot; {activeSpikeRows.length} spike(s)
             </p>
           </div>
 
@@ -704,7 +976,7 @@ const CoachDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* Active Red Flags Banner (Injury or ACWR > 1.5) */}
+        {/* Active Red Flags Banner */}
         {(activeInjuryRows.length > 0 || activeSpikeRows.length > 0) && (
           <div className="bg-red-950/30 border border-red-800/70 rounded-2xl p-5 space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-red-300">
@@ -740,7 +1012,7 @@ const CoachDashboard: React.FC = () => {
 
         {/* LIVE RECHARTS ANALYTICS GRID */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* GRAPH 1: sRPE Training Load (Bar + 7-day rolling line) */}
+          {/* GRAPH 1: sRPE Training Load */}
           <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -795,7 +1067,7 @@ const CoachDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* GRAPH 2: ACWR (Optimal Zone 0.8–1.3 + Spike Flag > 1.5) */}
+          {/* GRAPH 2: ACWR */}
           <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -887,7 +1159,7 @@ const CoachDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* GRAPH 3: Wellness Readiness Trend (Composite + Submetrics + Red Injury Flags) */}
+          {/* GRAPH 3: Wellness Readiness Trend */}
           <div className="lg:col-span-2 bg-neutral-950 border border-neutral-800 rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -899,12 +1171,10 @@ const CoachDashboard: React.FC = () => {
                   Wellness Readiness Trend
                 </h2>
               </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-950/70 border border-red-700/70 text-red-300">
-                  <span className="w-2 h-2 rounded-full bg-red-500" />
-                  Red Dot = Injury / Niggle Flag
-                </span>
-              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-950/70 border border-red-700/70 text-[10px] font-mono text-red-300">
+                <span className="w-2 h-2 rounded-full bg-red-500" />
+                Red Dot = Injury / Niggle Flag
+              </span>
             </div>
 
             <div className="h-72 w-full">
@@ -962,36 +1232,9 @@ const CoachDashboard: React.FC = () => {
                       );
                     }}
                   />
-                  <Line
-                    type="monotone"
-                    dataKey="sleepPct"
-                    name="Sleep"
-                    stroke="#60a5fa"
-                    strokeWidth={1.5}
-                    strokeDasharray="3 3"
-                    dot={false}
-                    connectNulls
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="sorenessPct"
-                    name="Freshness (Soreness)"
-                    stroke="#fbbf24"
-                    strokeWidth={1.5}
-                    strokeDasharray="3 3"
-                    dot={false}
-                    connectNulls
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="fatiguePct"
-                    name="Energy (Fatigue)"
-                    stroke="#a78bfa"
-                    strokeWidth={1.5}
-                    strokeDasharray="3 3"
-                    dot={false}
-                    connectNulls
-                  />
+                  <Line type="monotone" dataKey="sleepPct" name="Sleep" stroke="#60a5fa" strokeWidth={1.5} strokeDasharray="3 3" dot={false} connectNulls />
+                  <Line type="monotone" dataKey="sorenessPct" name="Freshness (Soreness)" stroke="#fbbf24" strokeWidth={1.5} strokeDasharray="3 3" dot={false} connectNulls />
+                  <Line type="monotone" dataKey="fatiguePct" name="Energy (Fatigue)" stroke="#a78bfa" strokeWidth={1.5} strokeDasharray="3 3" dot={false} connectNulls />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -1003,10 +1246,10 @@ const CoachDashboard: React.FC = () => {
           <div className="p-6 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-black uppercase tracking-tight flex items-center gap-2.5">
               <Activity className="w-5 h-5 text-white" />
-              Daily Readiness &amp; Load Roster
+              {activeTeamName} — Daily Readiness Roster
             </h2>
             <span className="text-[11px] font-mono text-neutral-500">
-              Sorted by: Injury Flags &rarr; ACWR Spikes &rarr; Lowest Readiness (click row to filter graphs)
+              Click any athlete row to scope charts
             </span>
           </div>
 
@@ -1015,7 +1258,7 @@ const CoachDashboard: React.FC = () => {
               <thead className="bg-black text-neutral-500 text-[10px] font-mono uppercase tracking-widest border-b border-neutral-800">
                 <tr>
                   <th className="px-6 py-3.5">Athlete</th>
-                  <th className="px-6 py-3.5">Cohort / Sport</th>
+                  <th className="px-6 py-3.5">Team / Sport</th>
                   <th className="px-6 py-3.5 text-center">Readiness</th>
                   <th className="px-6 py-3.5 text-center">7d Load</th>
                   <th className="px-6 py-3.5 text-center">ACWR</th>
@@ -1034,7 +1277,7 @@ const CoachDashboard: React.FC = () => {
                 ) : rosterRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-12 text-center text-neutral-500 text-xs">
-                      No athletes found for this filter.
+                      No athletes have joined {activeTeamName} yet. Share the team player invite link below.
                     </td>
                   </tr>
                 ) : (
@@ -1047,9 +1290,7 @@ const CoachDashboard: React.FC = () => {
                           setSelectedAthleteId(isSelected ? 'SQUAD' : row.athleteId)
                         }
                         className={`cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'bg-white/10'
-                            : 'hover:bg-neutral-900/70'
+                          isSelected ? 'bg-white/10' : 'hover:bg-neutral-900/70'
                         }`}
                       >
                         <td className="px-6 py-4">
@@ -1059,7 +1300,7 @@ const CoachDashboard: React.FC = () => {
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="px-2 py-0.5 rounded bg-neutral-900 border border-neutral-800 text-[10px] font-mono uppercase text-neutral-300">
-                              {row.cohort}
+                              {row.teamLabel}
                             </span>
                             <span className="text-xs text-neutral-400">{row.sport}</span>
                           </div>
@@ -1139,6 +1380,260 @@ const CoachDashboard: React.FC = () => {
             </table>
           </div>
         </div>
+
+        {/* SUPER ADMIN ONLY: TEAMS & CODES CREATOR */}
+        {isSuperAdmin && (
+          <section className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-800 pb-5">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-neutral-400 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Super Admin Control
+                </p>
+                <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white mt-1">
+                  Teams &amp; Codes
+                </h2>
+                <p className="text-xs text-neutral-400 mt-1">
+                  Create client schools/clubs with unique player &amp; coach codes and one-click invite links.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-neutral-500">
+                {allTeams.length} active team(s)
+              </span>
+            </div>
+
+            {teamCreateError && (
+              <div className="p-3.5 rounded-xl bg-red-950/60 border border-red-800/80 flex items-start gap-2.5 text-xs text-red-100">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{teamCreateError}</span>
+              </div>
+            )}
+
+            {teamCreateSuccess && (
+              <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-700/70 flex items-center gap-2.5 text-xs text-emerald-200 font-bold">
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{teamCreateSuccess}</span>
+              </div>
+            )}
+
+            {/* Create New Team Form */}
+            <form
+              onSubmit={handleCreateTeam}
+              className="bg-black border border-neutral-800 rounded-2xl p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-widest text-white flex items-center gap-2">
+                  <Plus className="w-4 h-4" />
+                  Create New Client / Team
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = generateTeamCodes(newTeamName || 'APEX');
+                    setNewPlayerCode(next.playerCode);
+                    setNewCoachCode(next.coachCode);
+                  }}
+                  className="text-[11px] font-mono uppercase tracking-wider text-neutral-400 hover:text-white underline underline-offset-4"
+                >
+                  Auto-Generate Codes
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="lg:col-span-2">
+                  <label className="block text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-1">
+                    Team / Client Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newTeamName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewTeamName(val);
+                      if (!newPlayerCode && !newCoachCode && val.trim().length >= 3) {
+                        const gen = generateTeamCodes(val);
+                        setNewPlayerCode(gen.playerCode);
+                        setNewCoachCode(gen.coachCode);
+                      }
+                    }}
+                    placeholder="e.g. Bloemhof U19 Hockey"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-1">
+                    Sport
+                  </label>
+                  <select
+                    value={newTeamSport}
+                    onChange={(e) => setNewTeamSport(e.target.value)}
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-white"
+                  >
+                    {[...PRIMARY_SPORT_OPTIONS, 'Cricket'].map((sportOpt) => (
+                      <option key={sportOpt} value={sportOpt} className="bg-black text-white">
+                        {sportOpt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-1">
+                    Player Code
+                  </label>
+                  <input
+                    type="text"
+                    value={newPlayerCode}
+                    onChange={(e) => setNewPlayerCode(e.target.value.toUpperCase())}
+                    placeholder="Auto-generated"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase text-white placeholder:text-neutral-600 outline-none focus:border-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-1">
+                    Coach Code
+                  </label>
+                  <input
+                    type="text"
+                    value={newCoachCode}
+                    onChange={(e) => setNewCoachCode(e.target.value.toUpperCase())}
+                    placeholder="Auto-generated"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase text-white placeholder:text-neutral-600 outline-none focus:border-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
+                <div className="w-full sm:w-64">
+                  <label className="block text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-1">
+                    Route Override (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newRouteOverride}
+                    onChange={(e) => setNewRouteOverride(e.target.value)}
+                    placeholder="Leave blank for /portal (e.g. /prg)"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs font-mono text-white placeholder:text-neutral-600 outline-none focus:border-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingTeam}
+                  className="px-6 py-2.5 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-black uppercase tracking-widest inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  {creatingTeam ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Creating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4" />
+                      <span>Create Team &amp; Codes</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Existing Teams List with Copyable Invite Links */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {allTeams.map((team) => {
+                const playerInvite = `${inviteBaseUrl}${encodeURIComponent(team.player_code)}`;
+                const coachInvite = `${inviteBaseUrl}${encodeURIComponent(team.coach_code)}`;
+                return (
+                  <div
+                    key={team.id}
+                    className="bg-black border border-neutral-800 rounded-2xl p-5 space-y-4 hover:border-neutral-700 transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-base font-black text-white">{team.name}</h3>
+                        <p className="text-xs text-neutral-400 mt-0.5">
+                          {team.sport}
+                          {team.route_override ? ` · Route: ${team.route_override}` : ' · Route: /portal'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleTeamSwitch(team.id)}
+                        className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-[10px] font-bold uppercase tracking-wider text-neutral-200 hover:border-white hover:text-white"
+                      >
+                        View Team
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5 text-xs">
+                      {/* Player Invite */}
+                      <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                            Player Code
+                          </p>
+                          <p className="font-mono font-bold text-white">{team.player_code}</p>
+                          <p className="text-[10px] font-mono text-neutral-500 truncate mt-0.5">
+                            {playerInvite}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(playerInvite, `p-${team.id}`)}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black hover:bg-neutral-200 text-[10px] font-bold uppercase tracking-wider"
+                        >
+                          {copiedKey === `p-${team.id}` ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="w-3.5 h-3.5" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Coach Invite */}
+                      <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                            Coach Code
+                          </p>
+                          <p className="font-mono font-bold text-white">{team.coach_code}</p>
+                          <p className="text-[10px] font-mono text-neutral-500 truncate mt-0.5">
+                            {coachInvite}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(coachInvite, `c-${team.id}`)}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 text-white hover:border-white text-[10px] font-bold uppercase tracking-wider"
+                        >
+                          {copiedKey === `c-${team.id}` ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );
