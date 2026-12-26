@@ -20,6 +20,8 @@ import {
   KeyRound,
   Link2,
   ArrowUpDown,
+  Settings,
+  X,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -46,6 +48,7 @@ import {
   isSuperAdminUser,
   readActiveTeamSession,
   writeActiveTeamSession,
+  redeemTeamCode,
   formatSupabaseError,
   signOutAndClearApexCache,
 } from '../../lib/supabase';
@@ -231,10 +234,18 @@ const CoachDashboard: React.FC = () => {
   // Auth & Team Scope State
   const [authChecking, setAuthChecking] = useState(true);
   const [signedInUserId, setSignedInUserId] = useState<string | null>(null);
+  const [coachProfile, setCoachProfile] = useState<AthleteProfile | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isAuthorizedCoach, setIsAuthorizedCoach] = useState(false);
   const [activeTeamId, setActiveTeamId] = useState<string>('ALL');
   const [activeTeamName, setActiveTeamName] = useState<string>('All Teams');
+
+  // Coach Profile / Settings ("Add Squad Code") State
+  const [showCoachSettings, setShowCoachSettings] = useState(false);
+  const [addSquadCode, setAddSquadCode] = useState('');
+  const [addingSquad, setAddingSquad] = useState(false);
+  const [addSquadError, setAddSquadError] = useState<string | null>(null);
+  const [addSquadSuccess, setAddSquadSuccess] = useState<string | null>(null);
 
   // Team & Telemetry Data
   const [allTeams, setAllTeams] = useState<TeamRecord[]>([]);
@@ -425,10 +436,11 @@ const CoachDashboard: React.FC = () => {
 
         if (!mounted) return;
         const prof = (myProfile as AthleteProfile | null) || null;
-        const superAdmin = isSuperAdminUser(prof, session.user);
+        setCoachProfile(prof);
+        const superAdmin = isSuperAdminUser(prof);
         setIsSuperAdmin(superAdmin);
 
-        // Fetch teams where this user holds a coach membership
+        // Fetch teams strictly from auth.uid()'s own rows in public.team_memberships (never returns codes)
         const { data: myTeamsData } = await supabase.rpc('get_my_teams');
         if (!mounted) return;
         const myCoachTeams = ((myTeamsData as MyTeamSummary[]) || []).filter(
@@ -437,7 +449,7 @@ const CoachDashboard: React.FC = () => {
         setCoachedTeams(myCoachTeams);
 
         const storedTeam = readActiveTeamSession();
-        const hasCoachAccess = superAdmin || myCoachTeams.length > 0 || storedTeam?.role === 'coach';
+        const hasCoachAccess = superAdmin || myCoachTeams.length > 0;
         setIsAuthorizedCoach(hasCoachAccess);
         setAuthChecking(false);
 
@@ -493,29 +505,102 @@ const CoachDashboard: React.FC = () => {
   }, [fetchScopedCoachData]);
 
   const handleTeamSwitch = async (nextTeamId: string) => {
-    if (!isSuperAdmin) return;
-    setSelectedAthleteId('SQUAD');
-    setActiveTeamId(nextTeamId);
-    if (nextTeamId === 'ALL') {
-      setActiveTeamName('All Teams');
-      writeActiveTeamSession(null);
-    } else {
-      const matched = allTeams.find((t) => t.id === nextTeamId);
-      setActiveTeamName(matched?.name || 'Team');
-      if (matched) {
-        writeActiveTeamSession({
-          team_id: matched.id,
-          team_name: matched.name,
-          role: 'coach',
-          route_override: matched.route_override,
-        });
+    if (isSuperAdmin) {
+      setSelectedAthleteId('SQUAD');
+      setActiveTeamId(nextTeamId);
+      if (nextTeamId === 'ALL') {
+        setActiveTeamName('All Teams');
+        writeActiveTeamSession(null);
+      } else {
+        const matched = allTeams.find((t) => t.id === nextTeamId);
+        setActiveTeamName(matched?.name || 'Team');
+        if (matched) {
+          writeActiveTeamSession({
+            team_id: matched.id,
+            team_name: matched.name,
+            role: 'coach',
+            route_override: matched.route_override,
+          });
+        }
       }
+      await fetchScopedCoachData(nextTeamId, true);
+      return;
     }
-    await fetchScopedCoachData(nextTeamId, true);
+
+    // Regular coaches may ONLY switch between squads in their own team_memberships (role = 'coach')
+    const matchedCoachTeam = coachedTeams.find((t) => t.team_id === nextTeamId);
+    if (!matchedCoachTeam) return;
+
+    setSelectedAthleteId('SQUAD');
+    setActiveTeamId(matchedCoachTeam.team_id);
+    setActiveTeamName(matchedCoachTeam.team_name);
+    writeActiveTeamSession({
+      team_id: matchedCoachTeam.team_id,
+      team_name: matchedCoachTeam.team_name,
+      role: 'coach',
+      route_override: matchedCoachTeam.route_override,
+    });
+    await fetchScopedCoachData(matchedCoachTeam.team_id, false);
+  };
+
+  const handleAddSquadCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddSquadError(null);
+    setAddSquadSuccess(null);
+
+    const cleaned = addSquadCode.trim().toUpperCase();
+    if (!cleaned) {
+      setAddSquadError('Please enter a valid coach squad code.');
+      return;
+    }
+
+    setAddingSquad(true);
+    try {
+      const res = await redeemTeamCode(cleaned);
+      if (res.error || !res.data) {
+        setAddSquadError(
+          res.error || 'Invalid coach code. Please check the code with Apex Sports.'
+        );
+        return;
+      }
+
+      if (res.data.role !== 'coach') {
+        setAddSquadError(
+          'Invalid coach code. Please enter a valid coach squad code (player codes cannot be used here).'
+        );
+        return;
+      }
+
+      // Refresh strictly from auth.uid()'s own team_memberships via get_my_teams()
+      const { data: myTeamsData } = await supabase.rpc('get_my_teams');
+      const updatedCoachTeams = ((myTeamsData as MyTeamSummary[]) || []).filter(
+        (t) => t.role === 'coach'
+      );
+      setCoachedTeams(updatedCoachTeams);
+
+      setSelectedAthleteId('SQUAD');
+      setActiveTeamId(res.data.team_id);
+      setActiveTeamName(res.data.team_name);
+      writeActiveTeamSession({
+        team_id: res.data.team_id,
+        team_name: res.data.team_name,
+        role: 'coach',
+        route_override: res.data.route_override,
+      });
+
+      setAddSquadCode('');
+      setAddSquadSuccess(`Added "${res.data.team_name}" to your coached squads ✓`);
+      await fetchScopedCoachData(res.data.team_id, isSuperAdmin);
+    } catch (err: any) {
+      setAddSquadError(formatSupabaseError('redeem_team_code.add_squad', err));
+    } finally {
+      setAddingSquad(false);
+    }
   };
 
   const handleCreateTeam = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSuperAdmin) return;
     setTeamCreateError(null);
     setTeamCreateSuccess(null);
 
@@ -837,12 +922,28 @@ const CoachDashboard: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => {
+                setShowCoachSettings((prev) => !prev);
+                setAddSquadError(null);
+                setAddSquadSuccess(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-colors ${
+                showCoachSettings
+                  ? 'bg-white text-black border-white'
+                  : 'bg-neutral-900 border-neutral-800 text-neutral-200 hover:text-white hover:border-neutral-600'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Settings</span>
+            </button>
+            <button
+              type="button"
               onClick={() => fetchScopedCoachData(activeTeamId, isSuperAdmin)}
               disabled={loadingData}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:text-white hover:border-neutral-600 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
+              <span className="hidden sm:inline">Refresh</span>
             </button>
             <Link
               to="/"
@@ -877,6 +978,150 @@ const CoachDashboard: React.FC = () => {
           </div>
         )}
 
+        {/* Coach Profile / Settings & "Add Squad Code" Panel */}
+        {showCoachSettings && (
+          <section className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-neutral-800 pb-4">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-neutral-400">
+                  Coach Profile &amp; Squad Access
+                </p>
+                <h2 className="text-lg font-black uppercase tracking-tight text-white mt-0.5">
+                  {[coachProfile?.first_name, coachProfile?.last_name].filter(Boolean).join(' ') ||
+                    coachProfile?.email ||
+                    'Coach Account'}
+                </h2>
+                {coachProfile?.email && (
+                  <p className="text-xs text-neutral-400 mt-0.5">{coachProfile.email}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCoachSettings(false)}
+                aria-label="Close coach settings"
+                className="p-2 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-600 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Attached Squads List (strictly from auth.uid()'s team_memberships — zero codes shown) */}
+              <div className="space-y-2.5">
+                <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                  Your Attached Squads ({coachedTeams.length})
+                </p>
+                {coachedTeams.length === 0 ? (
+                  <p className="text-xs text-neutral-500 bg-black border border-neutral-800 rounded-2xl p-4">
+                    {isSuperAdmin
+                      ? 'Super Admin account — you can switch across all teams from the Team Switcher.'
+                      : 'No squads attached yet. Enter a coach squad code to attach your team.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {coachedTeams.map((squad) => {
+                      const isCurrent = activeTeamId === squad.team_id;
+                      return (
+                        <div
+                          key={squad.team_id}
+                          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border ${
+                            isCurrent
+                              ? 'bg-white/10 border-white/40'
+                              : 'bg-black border-neutral-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-white truncate">
+                              {squad.team_name}
+                            </p>
+                            <p className="text-[11px] text-neutral-400">{squad.sport}</p>
+                          </div>
+                          {isCurrent ? (
+                            <span className="px-2.5 py-1 rounded-lg bg-white text-black text-[10px] font-mono font-bold uppercase shrink-0">
+                              Active
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleTeamSwitch(squad.team_id)}
+                              className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-[10px] font-bold uppercase tracking-wider text-neutral-200 hover:border-white hover:text-white shrink-0"
+                            >
+                              Switch
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Add Squad Code Form (requires valid coach_code via redeem_team_code) */}
+              <form
+                onSubmit={handleAddSquadCode}
+                className="bg-black border border-neutral-800 rounded-2xl p-5 space-y-3.5 self-start"
+              >
+                <div>
+                  <label
+                    htmlFor="coach-add-squad-code"
+                    className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    Add Squad Code
+                  </label>
+                  <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
+                    Coaching multiple age groups? Enter an authorized <strong className="text-neutral-200">coach code</strong> to attach another squad to your switcher. Player codes are not accepted.
+                  </p>
+                </div>
+
+                {addSquadError && (
+                  <div className="p-3 rounded-xl bg-red-950/60 border border-red-800/80 flex items-start gap-2 text-xs text-red-100">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <span>{addSquadError}</span>
+                  </div>
+                )}
+
+                {addSquadSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700/70 flex items-center gap-2 text-xs text-emerald-200 font-bold">
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{addSquadSuccess}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="coach-add-squad-code"
+                    type="text"
+                    value={addSquadCode}
+                    onChange={(e) => setAddSquadCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. BLOEMHOFCOACHU16"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase text-white placeholder:text-neutral-600 outline-none focus:border-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingSquad}
+                    className="px-5 py-2.5 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 shrink-0"
+                  >
+                    {addingSquad ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Adding...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Squad</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </section>
+        )}
+
         {/* Team Scope & Athlete Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-neutral-950 border border-neutral-800 rounded-2xl p-4">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -884,7 +1129,7 @@ const CoachDashboard: React.FC = () => {
               htmlFor="coach-team-switcher"
               className="text-[10px] font-mono uppercase tracking-widest text-neutral-500"
             >
-              Team Switcher:
+              {isSuperAdmin ? 'Team Switcher:' : 'My Squads:'}
             </label>
             {isSuperAdmin ? (
               <select
@@ -900,10 +1145,37 @@ const CoachDashboard: React.FC = () => {
                   </option>
                 ))}
               </select>
+            ) : coachedTeams.length > 1 ? (
+              <select
+                id="coach-team-switcher"
+                value={activeTeamId}
+                onChange={(e) => handleTeamSwitch(e.target.value)}
+                className="bg-black border border-neutral-700 rounded-xl px-3.5 py-2 text-xs font-bold text-white outline-none focus:border-white"
+              >
+                {coachedTeams.map((team) => (
+                  <option key={team.team_id} value={team.team_id}>
+                    {team.team_name} ({team.sport})
+                  </option>
+                ))}
+              </select>
             ) : (
               <span className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold uppercase tracking-wider">
                 {activeTeamName}
               </span>
+            )}
+            {!isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCoachSettings(true);
+                  setAddSquadError(null);
+                  setAddSquadSuccess(null);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-[11px] font-bold text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Squad</span>
+              </button>
             )}
           </div>
 
@@ -1348,7 +1620,9 @@ const CoachDashboard: React.FC = () => {
                 ) : rosterRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-12 text-center text-neutral-500 text-xs">
-                      No athletes have joined {activeTeamName} yet. Share the team player invite link below.
+                      {isSuperAdmin
+                        ? `No athletes have joined ${activeTeamName} yet. Share the team player invite link below.`
+                        : `No athletes have joined ${activeTeamName} yet.`}
                     </td>
                   </tr>
                 ) : (

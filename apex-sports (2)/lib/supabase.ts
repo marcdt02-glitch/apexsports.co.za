@@ -248,11 +248,9 @@ export const writePendingAuthIntent = (intent: 'signin' | 'signup' | null): void
 
 export const isSuperAdminUser = (
   profile?: Partial<Pick<AthleteProfile, 'email' | 'is_super_admin'>> | null,
-  user?: { email?: string | null } | null
+  _user?: { email?: string | null } | null
 ): boolean => {
-  if (profile?.is_super_admin) return true;
-  const email = (profile?.email || user?.email || '').trim().toLowerCase();
-  return Boolean(email && COACH_ADMIN_EMAILS.has(email));
+  return profile?.is_super_admin === true;
 };
 
 export const redeemTeamCode = async (
