@@ -19,6 +19,7 @@ import {
   Check,
   KeyRound,
   Link2,
+  ArrowUpDown,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -245,6 +246,17 @@ const CoachDashboard: React.FC = () => {
   const [loadingData, setLoadingData] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>('SQUAD');
+  const [sortBy, setSortBy] = useState<'priority' | 'name' | 'readiness' | 'load7d' | 'acwr' | 'lastCheckIn'>('priority');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const toggleSort = (col: 'name' | 'readiness' | 'load7d' | 'acwr' | 'lastCheckIn') => {
+    if (sortBy === col) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir(col === 'name' ? 'asc' : 'desc');
+    }
+  };
 
   // Super Admin "Teams & Codes" Creator State
   const [newTeamName, setNewTeamName] = useState('');
@@ -627,13 +639,61 @@ const CoachDashboard: React.FC = () => {
         };
       })
       .sort((a, b) => {
+        const dir = sortDir === 'asc' ? 1 : -1;
+        if (sortBy === 'name') return a.name.localeCompare(b.name) * dir;
+        if (sortBy === 'readiness') {
+          const rA = a.latestReadiness ?? -1;
+          const rB = b.latestReadiness ?? -1;
+          return (rA - rB) * dir;
+        }
+        if (sortBy === 'load7d') return (a.load7d - b.load7d) * dir;
+        if (sortBy === 'acwr') {
+          const cA = a.acwr ?? -1;
+          const cB = b.acwr ?? -1;
+          return (cA - cB) * dir;
+        }
+        if (sortBy === 'lastCheckIn') {
+          const dA = a.latestWellnessDate || '';
+          const dB = b.latestWellnessDate || '';
+          return dA.localeCompare(dB) * dir;
+        }
+        // Default priority sort: Injury Flags -> ACWR Spikes -> Lowest Readiness
         if (a.injuryFlag !== b.injuryFlag) return a.injuryFlag ? -1 : 1;
         if (a.isAcwrSpike !== b.isAcwrSpike) return a.isAcwrSpike ? -1 : 1;
         const rA = a.latestReadiness ?? 999;
         const rB = b.latestReadiness ?? 999;
         return rA - rB;
       });
-  }, [profiles, wellnessLogs, sessionLogs, activeTeamId, activeTeamName, userTeamNameMap]);
+  }, [profiles, wellnessLogs, sessionLogs, activeTeamId, activeTeamName, userTeamNameMap, sortBy, sortDir]);
+
+  // Squad average KPIs (or selected athlete values when filtered)
+  const kpiStats = useMemo(() => {
+    if (selectedAthleteId !== 'SQUAD') {
+      const target = rosterRows.find((r) => r.athleteId === selectedAthleteId);
+      return {
+        avg7dLoad: target ? target.load7d : 0,
+        avgAcwr: target ? target.acwr : null,
+      };
+    }
+
+    const withLoad = rosterRows.filter((r) => r.load7d > 0);
+    const avg7dLoad =
+      withLoad.length > 0
+        ? Math.round(withLoad.reduce((sum, r) => sum + r.load7d, 0) / withLoad.length)
+        : 0;
+
+    const withAcwr = rosterRows.filter((r) => r.acwr !== null);
+    const avgAcwr =
+      withAcwr.length > 0
+        ? Number(
+            (
+              withAcwr.reduce((sum, r) => sum + (r.acwr || 0), 0) / withAcwr.length
+            ).toFixed(2)
+          )
+        : null;
+
+    return { avg7dLoad, avgAcwr };
+  }, [rosterRows, selectedAthleteId]);
 
   // Active logs for the 3 charts (Squad Average vs Selected Athlete)
   const chartScope = useMemo(() => {
@@ -819,44 +879,30 @@ const CoachDashboard: React.FC = () => {
 
         {/* Team Scope & Athlete Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-neutral-950 border border-neutral-800 rounded-2xl p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mr-1">
-              Active Team Scope:
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label
+              htmlFor="coach-team-switcher"
+              className="text-[10px] font-mono uppercase tracking-widest text-neutral-500"
+            >
+              Team Switcher:
+            </label>
             {isSuperAdmin ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleTeamSwitch('ALL')}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${
-                    activeTeamId === 'ALL'
-                      ? 'bg-white text-black border-white'
-                      : 'bg-black text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-600'
-                  }`}
-                >
-                  All Teams
-                </button>
-                {allTeams.map((team) => {
-                  const active = activeTeamId === team.id;
-                  return (
-                    <button
-                      key={team.id}
-                      type="button"
-                      onClick={() => handleTeamSwitch(team.id)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${
-                        active
-                          ? 'bg-white text-black border-white'
-                          : 'bg-black text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-600'
-                      }`}
-                    >
-                      {team.name}
-                    </button>
-                  );
-                })}
-              </>
+              <select
+                id="coach-team-switcher"
+                value={activeTeamId}
+                onChange={(e) => handleTeamSwitch(e.target.value)}
+                className="bg-black border border-neutral-700 rounded-xl px-3.5 py-2 text-xs font-bold text-white outline-none focus:border-white"
+              >
+                <option value="ALL">All Teams ({allTeams.length})</option>
+                {allTeams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name} ({team.sport})
+                  </option>
+                ))}
+              </select>
             ) : (
               <span className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold uppercase tracking-wider">
-                {activeTeamName} (Locked to Login Code)
+                {activeTeamName}
               </span>
             )}
           </div>
@@ -898,7 +944,7 @@ const CoachDashboard: React.FC = () => {
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
             <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5" />
-              Team Athletes
+              Active Athletes
             </p>
             <p className="text-3xl font-black text-white mt-2">{profiles.length}</p>
             <p className="text-xs text-neutral-400 mt-1">{checkInsToday} checked in today</p>
@@ -907,10 +953,10 @@ const CoachDashboard: React.FC = () => {
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
             <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
               <Flame className="w-3.5 h-3.5" />
-              7-Day Load
+              Avg 7-Day Load (AU)
             </p>
             <p className="text-3xl font-black text-white mt-2">
-              {chartScope.load7dTotal.toLocaleString()}{' '}
+              {kpiStats.avg7dLoad.toLocaleString()}{' '}
               <span className="text-sm font-mono text-neutral-500">AU</span>
             </p>
             <p className="text-xs text-neutral-400 mt-1 truncate">{chartScope.label}</p>
@@ -919,23 +965,23 @@ const CoachDashboard: React.FC = () => {
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-5">
             <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5" />
-              Current ACWR
+              Avg ACWR
             </p>
             <div className="flex items-baseline gap-2 mt-2">
               <p
                 className={`text-3xl font-black ${
-                  chartScope.latestAcwr === null
+                  kpiStats.avgAcwr === null
                     ? 'text-neutral-500'
-                    : chartScope.latestAcwr > 1.5
+                    : kpiStats.avgAcwr > 1.5
                     ? 'text-red-500'
-                    : chartScope.latestAcwr >= 0.8 && chartScope.latestAcwr <= 1.3
+                    : kpiStats.avgAcwr >= 0.8 && kpiStats.avgAcwr <= 1.3
                     ? 'text-emerald-400'
                     : 'text-amber-300'
                 }`}
               >
-                {chartScope.latestAcwr !== null ? chartScope.latestAcwr.toFixed(2) : '—'}
+                {kpiStats.avgAcwr !== null ? kpiStats.avgAcwr.toFixed(2) : '—'}
               </p>
-              {chartScope.latestAcwr !== null && chartScope.latestAcwr > 1.5 && (
+              {kpiStats.avgAcwr !== null && kpiStats.avgAcwr > 1.5 && (
                 <span className="px-2 py-0.5 rounded bg-red-600/25 border border-red-500 text-[10px] font-bold uppercase text-red-300">
                   Spike &gt; 1.5
                 </span>
@@ -1257,13 +1303,38 @@ const CoachDashboard: React.FC = () => {
             <table className="w-full text-left">
               <thead className="bg-black text-neutral-500 text-[10px] font-mono uppercase tracking-widest border-b border-neutral-800">
                 <tr>
-                  <th className="px-6 py-3.5">Athlete</th>
+                  <th className="px-6 py-3.5">
+                    <button type="button" onClick={() => toggleSort('name')} className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase">
+                      <span>Athlete</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
                   <th className="px-6 py-3.5">Team / Sport</th>
-                  <th className="px-6 py-3.5 text-center">Readiness</th>
-                  <th className="px-6 py-3.5 text-center">7d Load</th>
-                  <th className="px-6 py-3.5 text-center">ACWR</th>
+                  <th className="px-6 py-3.5 text-center">
+                    <button type="button" onClick={() => toggleSort('readiness')} className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase">
+                      <span>Readiness</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-6 py-3.5 text-center">
+                    <button type="button" onClick={() => toggleSort('load7d')} className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase">
+                      <span>7d Load</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
+                  <th className="px-6 py-3.5 text-center">
+                    <button type="button" onClick={() => toggleSort('acwr')} className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase">
+                      <span>ACWR</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
                   <th className="px-6 py-3.5">Flags</th>
-                  <th className="px-6 py-3.5 text-right">Last Check-In</th>
+                  <th className="px-6 py-3.5 text-right">
+                    <button type="button" onClick={() => toggleSort('lastCheckIn')} className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase">
+                      <span>Last Check-In</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </button>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-900 text-sm">

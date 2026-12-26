@@ -15,7 +15,6 @@ import {
   supabase,
   WellnessLogRecord,
   SessionLogRecord,
-  computeCompositeReadiness,
   formatSupabaseError,
   getAuthenticatedUserId,
 } from '../../lib/supabase';
@@ -113,15 +112,6 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
   const [loadingHistory, setLoadingHistory] = useState<boolean>(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
-  const liveReadiness = computeCompositeReadiness({
-    sleep_quality: sleepQuality,
-    soreness,
-    fatigue,
-    stress,
-    mood,
-  });
-
-  const liveSessionLoad = Math.max(0, Math.round(durationMin * rpe));
   const selectedRpeLabel = RPE_SCALE.find((item) => item.value === rpe)?.label || '';
 
   const fetchRecentLogs = useCallback(async () => {
@@ -334,13 +324,13 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className={`text-[11px] font-mono uppercase tracking-[0.24em] ${accentLabel}`}>
-            30-Second Daily Telemetry
+            30-Second Daily Check-In
           </p>
           <h2 className="text-2xl sm:text-3xl font-black text-white mt-1 tracking-tight">
             Daily Check-In
           </h2>
           <p className="text-sm text-neutral-400 mt-1">
-            Tap in your morning readiness and post-session RPE — syncs directly to your coach dashboard.
+            Log your morning check-in and post-session RPE directly to your coaching staff.
           </p>
         </div>
 
@@ -375,39 +365,29 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
           }`}
         >
           <Flame className="w-4 h-4" />
-          <span>Post-Session RPE</span>
+          <span>Post-Session</span>
         </button>
       </div>
 
       {/* Two Quick Check-In Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* CARD 1: MORNING WELLNESS */}
+        {/* CARD 1: MORNING WELLNESS (No Readiness Score / % / Status Label shown to athlete) */}
         <form
           onSubmit={handleWellnessSubmit}
           className={`${cardSurface} border rounded-3xl p-5 sm:p-6 space-y-5 ${
             mobileSection === 'wellness' ? 'block' : 'hidden lg:block'
           }`}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Sun className={`w-5 h-5 ${prgTheme ? 'text-[#ceb888]' : 'text-white'}`} />
-                <h3 className="text-lg font-black text-white uppercase tracking-tight">
-                  Morning Wellness
-                </h3>
-              </div>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Rate 1 (low/poor) to 5 (optimal/fresh)
-              </p>
+          <div>
+            <div className="flex items-center gap-2">
+              <Sun className={`w-5 h-5 ${prgTheme ? 'text-[#ceb888]' : 'text-white'}`} />
+              <h3 className="text-lg font-black text-white uppercase tracking-tight">
+                Morning Wellness
+              </h3>
             </div>
-            <div className={`px-3 py-1.5 rounded-xl border text-right ${subSurface}`}>
-              <p className="text-[9px] font-mono uppercase tracking-widest text-neutral-400">
-                Readiness
-              </p>
-              <p className="text-lg font-black text-white leading-none mt-0.5">
-                {liveReadiness}%
-              </p>
-            </div>
+            <p className="text-xs text-neutral-400 mt-0.5">
+              Tap 1 to 5 for how you feel this morning
+            </p>
           </div>
 
           {wellnessError && (
@@ -418,9 +398,9 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
           )}
 
           {wellnessSaved && (
-            <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700/70 flex items-center gap-2 text-xs text-emerald-200 font-bold">
-              <CheckCircle className="w-4 h-4 text-emerald-400" />
-              <span>Logged ✓ Morning wellness saved to Supabase.</span>
+            <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center gap-2 text-xs text-white font-bold">
+              <CheckCircle className="w-4 h-4 text-white" />
+              <span>Logged ✓</span>
             </div>
           )}
 
@@ -522,9 +502,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
           {/* Injury / Niggle Toggle */}
           <div
             className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
-              injuryFlag
-                ? 'bg-red-950/50 border-red-700/80'
-                : `${subSurface}`
+              injuryFlag ? 'bg-red-950/40 border-red-800/80' : subSurface
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -534,9 +512,9 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
                 }`}
               />
               <div>
-                <p className="text-xs font-bold text-white">Injury / Niggle Flag</p>
+                <p className="text-xs font-bold text-white">Injury / Niggle</p>
                 <p className="text-[11px] text-neutral-400">
-                  Toggle on to alert your coach immediately
+                  Toggle on to let your coach know about any pain or tightness
                 </p>
               </div>
             </div>
@@ -595,38 +573,28 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
                 <span>Logged ✓</span>
               </>
             ) : (
-              <span>Log Morning Wellness</span>
+              <span>Submit Morning Wellness</span>
             )}
           </button>
         </form>
 
-        {/* CARD 2: POST-SESSION RPE LOG */}
+        {/* CARD 2: POST-SESSION LOG (No Load / Strain / Readiness feedback shown to athlete) */}
         <form
           onSubmit={handleSessionSubmit}
           className={`${cardSurface} border rounded-3xl p-5 sm:p-6 space-y-5 ${
             mobileSection === 'session' ? 'block' : 'hidden lg:block'
           }`}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Flame className={`w-5 h-5 ${prgTheme ? 'text-[#ceb888]' : 'text-white'}`} />
-                <h3 className="text-lg font-black text-white uppercase tracking-tight">
-                  Post-Session Log
-                </h3>
-              </div>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Log session type, duration, and perceived exertion
-              </p>
+          <div>
+            <div className="flex items-center gap-2">
+              <Flame className={`w-5 h-5 ${prgTheme ? 'text-[#ceb888]' : 'text-white'}`} />
+              <h3 className="text-lg font-black text-white uppercase tracking-tight">
+                Post-Session Log
+              </h3>
             </div>
-            <div className={`px-3 py-1.5 rounded-xl border text-right ${subSurface}`}>
-              <p className="text-[9px] font-mono uppercase tracking-widest text-neutral-400">
-                Session Load
-              </p>
-              <p className="text-lg font-black text-white leading-none mt-0.5">
-                {liveSessionLoad} <span className="text-[10px] font-mono text-neutral-400">AU</span>
-              </p>
-            </div>
+            <p className="text-xs text-neutral-400 mt-0.5">
+              Select session type, duration, and effort rating (1–10)
+            </p>
           </div>
 
           {sessionError && (
@@ -637,9 +605,9 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
           )}
 
           {sessionSaved && (
-            <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700/70 flex items-center gap-2 text-xs text-emerald-200 font-bold">
-              <CheckCircle className="w-4 h-4 text-emerald-400" />
-              <span>Logged ✓ Session RPE saved to Supabase.</span>
+            <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center gap-2 text-xs text-white font-bold">
+              <CheckCircle className="w-4 h-4 text-white" />
+              <span>Logged ✓</span>
             </div>
           )}
 
@@ -769,22 +737,6 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
             </div>
           </div>
 
-          {/* Live Load Preview Banner */}
-          <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${subSurface}`}>
-            <div>
-              <p className="text-[10px] font-mono uppercase tracking-widest text-neutral-400">
-                Computed sRPE Training Load
-              </p>
-              <p className="text-xs text-neutral-300 mt-0.5">
-                RPE {rpe} &times; {durationMin} min ({sessionType})
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="text-2xl font-black text-white">{liveSessionLoad}</span>
-              <span className="text-xs font-mono text-neutral-400 ml-1">AU</span>
-            </div>
-          </div>
-
           {/* Optional Session Notes */}
           <div>
             <label
@@ -798,7 +750,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
               rows={2}
               value={sessionNotes}
               onChange={(e) => setSessionNotes(e.target.value)}
-              placeholder="High-speed sprints, heavy lower-body lift, match minutes..."
+              placeholder="Match minutes, gym focus, pitch drills..."
               className={`w-full border rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white resize-none ${subSurface}`}
             />
           </div>
@@ -819,13 +771,13 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
                 <span>Logged ✓</span>
               </>
             ) : (
-              <span>Log Session RPE</span>
+              <span>Log Session</span>
             )}
           </button>
         </form>
       </div>
 
-      {/* Last 7 Days Logged Entries */}
+      {/* Athlete's Recent 7-Day Log History (Raw entries only — no readiness % or load scores) */}
       <div className={`${cardSurface} border rounded-3xl p-5 sm:p-6 space-y-5`}>
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -833,7 +785,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
               Last 7 Days
             </p>
             <h3 className="text-lg font-black text-white mt-0.5">
-              Recent Check-Ins &amp; Session Load
+              Recent Log History
             </h3>
           </div>
           <span className="text-xs font-mono text-neutral-400">
@@ -855,112 +807,88 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({ athleteId, prgTheme 
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Wellness Last 7 Days */}
-            <div className="space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-neutral-300 flex items-center gap-2">
-                <Sun className="w-3.5 h-3.5" />
-                Morning Wellness ({recentWellness.length})
-              </p>
-              {recentWellness.length === 0 ? (
-                <div className={`p-5 rounded-2xl border border-dashed text-center text-xs text-neutral-500 ${subSurface}`}>
-                  No wellness logs in the last 7 days.
-                </div>
-              ) : (
-                recentWellness.map((entry) => {
-                  const score = computeCompositeReadiness(entry);
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`p-3.5 rounded-2xl border space-y-2 ${subSurface}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-white">
-                            {formatShortDate(entry.log_date)}
-                          </span>
-                          {entry.sleep_hours != null && (
-                            <span className="text-[11px] font-mono text-neutral-400">
-                              {entry.sleep_hours}h sleep
-                            </span>
-                          )}
-                          {entry.injury_flag && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-600/25 border border-red-500/60 text-[10px] font-bold uppercase text-red-300">
-                              <AlertTriangle className="w-3 h-3" />
-                              Injury Flag
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`text-sm font-black font-mono ${
-                            score >= 80
-                              ? 'text-emerald-400'
-                              : score >= 65
-                              ? 'text-amber-300'
-                              : 'text-red-400'
-                          }`}
-                        >
-                          {score}%
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-neutral-400">
-                        <span className="px-2 py-0.5 rounded bg-white/5">Sleep {entry.sleep_quality}/5</span>
-                        <span className="px-2 py-0.5 rounded bg-white/5">Sore {entry.soreness}/5</span>
-                        <span className="px-2 py-0.5 rounded bg-white/5">Fatigue {entry.fatigue}/5</span>
-                        <span className="px-2 py-0.5 rounded bg-white/5">Stress {entry.stress}/5</span>
-                        <span className="px-2 py-0.5 rounded bg-white/5">Mood {entry.mood}/5</span>
-                      </div>
-                      {entry.notes && (
-                        <p className="text-xs text-neutral-300 leading-relaxed">{entry.notes}</p>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
             {/* Session RPE Last 7 Days */}
             <div className="space-y-2.5">
               <p className="text-xs font-bold uppercase tracking-wider text-neutral-300 flex items-center gap-2">
                 <Activity className="w-3.5 h-3.5" />
-                Session RPE Logs ({recentSessions.length})
+                Sessions ({recentSessions.length})
               </p>
               {recentSessions.length === 0 ? (
                 <div className={`p-5 rounded-2xl border border-dashed text-center text-xs text-neutral-500 ${subSurface}`}>
                   No sessions logged in the last 7 days.
                 </div>
               ) : (
-                recentSessions.map((entry) => {
-                  const load =
-                    typeof entry.session_load === 'number'
-                      ? entry.session_load
-                      : entry.rpe * entry.duration_min;
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`p-3.5 rounded-2xl border space-y-1.5 ${subSurface}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-white">
-                            {formatShortDate(entry.session_date)}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold uppercase tracking-wider text-white">
-                            {entry.session_type}
-                          </span>
-                          <span className="text-[11px] font-mono text-neutral-400">
-                            {entry.duration_min} min &middot; RPE {entry.rpe}/10
-                          </span>
-                        </div>
-                        <span className="text-sm font-black font-mono text-white shrink-0">
-                          {load} <span className="text-[10px] text-neutral-400">AU</span>
+                recentSessions.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`p-3.5 rounded-2xl border space-y-1.5 ${subSurface}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-white">
+                          {formatShortDate(entry.session_date)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold uppercase tracking-wider text-white">
+                          {entry.session_type}
                         </span>
                       </div>
-                      {entry.notes && (
-                        <p className="text-xs text-neutral-300 leading-relaxed">{entry.notes}</p>
+                      <span className="text-xs font-mono text-neutral-200 shrink-0">
+                        {entry.duration_min} min &middot; RPE {entry.rpe}/10
+                      </span>
+                    </div>
+                    {entry.notes && (
+                      <p className="text-xs text-neutral-400 leading-relaxed">{entry.notes}</p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Wellness Last 7 Days (Raw ratings only — no readiness % or status label) */}
+            <div className="space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-neutral-300 flex items-center gap-2">
+                <Sun className="w-3.5 h-3.5" />
+                Morning Check-Ins ({recentWellness.length})
+              </p>
+              {recentWellness.length === 0 ? (
+                <div className={`p-5 rounded-2xl border border-dashed text-center text-xs text-neutral-500 ${subSurface}`}>
+                  No morning check-ins in the last 7 days.
+                </div>
+              ) : (
+                recentWellness.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={`p-3.5 rounded-2xl border space-y-2 ${subSurface}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-white">
+                          {formatShortDate(entry.log_date)}
+                        </span>
+                        {entry.sleep_hours != null && (
+                          <span className="text-[11px] font-mono text-neutral-400">
+                            {entry.sleep_hours}h sleep
+                          </span>
+                        )}
+                      </div>
+                      {entry.injury_flag && (
+                        <span className="text-[10px] font-mono uppercase text-neutral-300 px-2 py-0.5 rounded bg-white/10">
+                          Niggle noted
+                        </span>
                       )}
                     </div>
-                  );
-                })
+                    <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-neutral-400">
+                      <span className="px-2 py-0.5 rounded bg-white/5">Sleep {entry.sleep_quality}/5</span>
+                      <span className="px-2 py-0.5 rounded bg-white/5">Soreness {entry.soreness}/5</span>
+                      <span className="px-2 py-0.5 rounded bg-white/5">Fatigue {entry.fatigue}/5</span>
+                      <span className="px-2 py-0.5 rounded bg-white/5">Stress {entry.stress}/5</span>
+                      <span className="px-2 py-0.5 rounded bg-white/5">Mood {entry.mood}/5</span>
+                    </div>
+                    {entry.notes && (
+                      <p className="text-xs text-neutral-400 leading-relaxed">{entry.notes}</p>
+                    )}
+                  </div>
+                ))
               )}
             </div>
           </div>
