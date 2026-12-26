@@ -316,7 +316,7 @@ export const verifyUserTeamCode = async (
     console.error('verify_user_team_code error:', error);
     return {
       data: null,
-      error: 'Access denied: this code is not associated with your account.',
+      error: error.message || 'Access denied: this code is not associated with your account.',
       rawError: error,
     };
   }
