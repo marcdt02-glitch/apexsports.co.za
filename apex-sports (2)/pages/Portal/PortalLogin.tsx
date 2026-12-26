@@ -168,6 +168,16 @@ const PortalLogin: React.FC = () => {
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
   const handledUserIdRef = useRef<string | null>(null);
+  const authAccessCodeRef = useRef<string>('');
+  const verifiedCodeRef = useRef<string>('');
+
+  useEffect(() => {
+    authAccessCodeRef.current = authAccessCode;
+  }, [authAccessCode]);
+
+  useEffect(() => {
+    verifiedCodeRef.current = verifiedCode;
+  }, [verifiedCode]);
 
   // Auto-prefill Team / Access Code if ?code=... is present in the URL
   useEffect(() => {
@@ -175,6 +185,7 @@ const PortalLogin: React.FC = () => {
     const urlCode = (params.get('code') || '').trim().toUpperCase();
     if (urlCode) {
       setAuthAccessCode(urlCode);
+      authAccessCodeRef.current = urlCode;
     }
   }, [location.search]);
 
@@ -185,9 +196,10 @@ const PortalLogin: React.FC = () => {
   }, []);
 
   const routeByTeamAndProfile = useCallback(
-    (resolvedProfile: AthleteProfile, team: TeamAccessResult | null) => {
+    (resolvedProfile: AthleteProfile, team: TeamAccessResult | null, codeOverride?: string) => {
+      const activeCode = codeOverride ?? verifiedCodeRef.current;
       if (team) {
-        writeActiveTeamSession({ ...team, code: verifiedCode || undefined });
+        writeActiveTeamSession({ ...team, code: activeCode || undefined });
         if (team.role === 'coach') {
           setRedirecting(true);
           navigate('/coach', { replace: true });
@@ -211,7 +223,7 @@ const PortalLogin: React.FC = () => {
       setRedirecting(true);
       navigate(`/portal/${resolvedProfile.id}`, { replace: true });
     },
-    [navigate, upsertSupabasePrgAthlete, verifiedCode]
+    [navigate, upsertSupabasePrgAthlete]
   );
 
   const rejectAndSignOut = useCallback(async (message: string) => {
@@ -308,8 +320,10 @@ const PortalLogin: React.FC = () => {
 
         // For existing sessions on page reload where user already verified a team in this browser tab
         const existingActiveTeam = readActiveTeamSession();
+        const inputCode = authAccessCodeRef.current.trim().toUpperCase();
         const submittedCode =
           storedCode ||
+          inputCode ||
           urlCode ||
           (isFirstTimeUser ? metaCode : '') ||
           existingActiveTeam?.code ||
@@ -325,7 +339,7 @@ const PortalLogin: React.FC = () => {
               setVerifiedCode(submittedCode);
               if (loadedProfile) {
                 setProfile(loadedProfile);
-                routeByTeamAndProfile(loadedProfile, verifyRes.data);
+                routeByTeamAndProfile(loadedProfile, verifyRes.data, submittedCode);
                 return;
               }
             }
@@ -337,8 +351,8 @@ const PortalLogin: React.FC = () => {
           return;
         }
 
-        // --- SIGN-UP / FIRST-TIME CODE REDEMPTION ---
-        if (effectiveIntent === 'signup' || (isFirstTimeUser && submittedCode)) {
+        // --- SIGN-UP CODE REDEMPTION ---
+        if (effectiveIntent === 'signup') {
           if (!submittedCode) {
             await rejectAndSignOut(
               'A valid Team / Access Code is required to create an account.'
@@ -348,6 +362,7 @@ const PortalLogin: React.FC = () => {
 
           const redeemRes = await redeemTeamCode(submittedCode);
           if (redeemRes.error || !redeemRes.data) {
+            console.error('redeem_team_code error:', redeemRes.error);
             await rejectAndSignOut(
               redeemRes.error ||
                 'Invalid team access code. Please check the code provided by your coach or academy.'
@@ -372,7 +387,7 @@ const PortalLogin: React.FC = () => {
           if (redeemRes.data.role === 'coach') {
             if (syncedProfile) {
               setProfile(syncedProfile);
-              routeByTeamAndProfile(syncedProfile, redeemRes.data);
+              routeByTeamAndProfile(syncedProfile, redeemRes.data, submittedCode);
               return;
             }
             setRedirecting(true);
@@ -390,18 +405,28 @@ const PortalLogin: React.FC = () => {
           }
 
           setProfile(syncedProfile);
-          routeByTeamAndProfile(syncedProfile, redeemRes.data);
+          routeByTeamAndProfile(syncedProfile, redeemRes.data, submittedCode);
           return;
         }
 
         // --- STANDARD SIGN-IN CODE VERIFICATION (Required for non-super-admins) ---
         if (!submittedCode) {
+          console.error('verify_user_team_code error:', {
+            reason: 'No team code supplied on Sign-In',
+            userId: user.id,
+            email: user.email,
+          });
           await rejectAndSignOut(ACCESS_DENIED_CODE_MSG);
           return;
         }
 
         const verifyRes = await verifyUserTeamCode(submittedCode);
         if (verifyRes.error || !verifyRes.data) {
+          console.error('verify_user_team_code error:', verifyRes.rawError || verifyRes.error, {
+            input_code: submittedCode,
+            userId: user.id,
+            email: user.email,
+          });
           await rejectAndSignOut(ACCESS_DENIED_CODE_MSG);
           return;
         }
@@ -420,7 +445,7 @@ const PortalLogin: React.FC = () => {
           if (verifyRes.data.role === 'coach') {
             if (syncedProfile) {
               setProfile(syncedProfile);
-              routeByTeamAndProfile(syncedProfile, verifyRes.data);
+              routeByTeamAndProfile(syncedProfile, verifyRes.data, submittedCode);
               return;
             }
             setRedirecting(true);
@@ -441,12 +466,12 @@ const PortalLogin: React.FC = () => {
         setGuardianConsent(Boolean(loadedProfile.guardian_consent));
 
         if (verifyRes.data.role === 'coach') {
-          routeByTeamAndProfile(loadedProfile, verifyRes.data);
+          routeByTeamAndProfile(loadedProfile, verifyRes.data, submittedCode);
           return;
         }
 
         if (!profileNeedsPopiaConsent(loadedProfile)) {
-          routeByTeamAndProfile(loadedProfile, verifyRes.data);
+          routeByTeamAndProfile(loadedProfile, verifyRes.data, submittedCode);
         }
       } catch (err: any) {
         console.error('Error verifying athlete login:', err);
@@ -519,7 +544,13 @@ const PortalLogin: React.FC = () => {
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && nextSession?.user) {
         setAuthError(null);
         setAuthNotice(null);
-        handleSignedInUser(nextSession.user);
+        const signedInUser = nextSession.user;
+        // Defer outside Supabase's onAuthStateChange callback so the session JWT & auth lock finish committing before RPC calls
+        window.setTimeout(() => {
+          if (mounted) {
+            void handleSignedInUser(signedInUser);
+          }
+        }, 0);
       } else if (event === 'SIGNED_OUT') {
         clearApexCachedStorage();
         handledUserIdRef.current = null;

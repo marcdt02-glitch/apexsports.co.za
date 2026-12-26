@@ -296,12 +296,15 @@ export const redeemTeamCode = async (
 
 export const verifyUserTeamCode = async (
   rawCode: string
-): Promise<{ data: TeamAccessResult | null; error: string | null }> => {
+): Promise<{ data: TeamAccessResult | null; error: string | null; rawError?: unknown }> => {
   const normalized = rawCode.trim().toUpperCase();
   if (!normalized) {
+    const emptyErr = new Error('Missing team access code (empty input_code).');
+    console.error('verify_user_team_code error:', emptyErr);
     return {
       data: null,
       error: 'Access denied: this code is not associated with your account.',
+      rawError: emptyErr,
     };
   }
 
@@ -310,23 +313,24 @@ export const verifyUserTeamCode = async (
   });
 
   if (error) {
-    console.error('[Supabase RPC] verify_user_team_code failed:', {
-      code: error.code,
-      message: error.message,
-      details: error.details,
-      hint: error.hint,
-    });
+    console.error('verify_user_team_code error:', error);
     return {
       data: null,
       error: 'Access denied: this code is not associated with your account.',
+      rawError: error,
     };
   }
 
   const row = Array.isArray(data) ? data[0] : data;
   if (!row?.team_id) {
+    console.error('verify_user_team_code error: empty RPC result', {
+      input_code: normalized,
+      data,
+    });
     return {
       data: null,
       error: 'Access denied: this code is not associated with your account.',
+      rawError: { message: 'Empty RPC result from verify_user_team_code', data },
     };
   }
 
