@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, MouseEvent } from 'react';
-import { Play, Pause, Square, Circle, PenTool, Type, Save, Slash, MousePointer2, RotateCcw, FastForward, Rewind, Triangle, Download, Film, HelpCircle, Maximize, Zap, Pen, Volume2, VolumeX, Info, X } from 'lucide-react';
+import { Play, Pause, Square, Circle, PenTool, Type, Save, Slash, MousePointer2, RotateCcw, FastForward, Rewind, Triangle, Download, Film, HelpCircle, Maximize, Zap, Pen, Volume2, VolumeX, Info, X, Eraser } from 'lucide-react';
 
 interface AnalysisPlayerProps {
     videoUrl?: string | null;
@@ -9,7 +9,7 @@ interface AnalysisPlayerProps {
     onSave?: (data: any) => void;
 }
 
-type Tool = 'none' | 'line' | 'angle' | 'circle' | 'text' | 'scribble';
+type Tool = 'none' | 'line' | 'angle' | 'circle' | 'text' | 'scribble' | 'eraser';
 
 interface Drawing {
     type: Tool;
@@ -17,6 +17,60 @@ interface Drawing {
     color: string;
     text?: string;
 }
+
+const distToSegment = (
+    p: { x: number; y: number },
+    a: { x: number; y: number },
+    b: { x: number; y: number }
+) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+};
+
+const isPointNearDrawing = (
+    pt: { x: number; y: number },
+    d: Drawing,
+    threshold = 18
+): boolean => {
+    if (d.type === 'text' && d.text && d.points[0]) {
+        const p = d.points[0];
+        const w = Math.max(40, d.text.length * 12);
+        const h = 32;
+        return pt.x >= p.x - 16 && pt.x <= p.x + w + 16 && pt.y >= p.y - h && pt.y <= p.y + 16;
+    }
+    if (d.type === 'line' && d.points.length >= 2) {
+        return distToSegment(pt, d.points[0], d.points[1]) <= threshold;
+    }
+    if (d.type === 'circle' && d.points.length >= 2) {
+        const center = d.points[0];
+        const radius = Math.hypot(d.points[1].x - center.x, d.points[1].y - center.y);
+        const distFromCenter = Math.hypot(pt.x - center.x, pt.y - center.y);
+        return Math.abs(distFromCenter - radius) <= threshold || distFromCenter <= threshold;
+    }
+    if (d.type === 'angle' && d.points.length >= 3) {
+        const [p0, p1, p2] = d.points;
+        return (
+            distToSegment(pt, p0, p1) <= threshold ||
+            distToSegment(pt, p0, p2) <= threshold
+        );
+    }
+    if (d.type === 'scribble' && d.points.length > 0) {
+        if (d.points.length === 1) {
+            return Math.hypot(pt.x - d.points[0].x, pt.y - d.points[0].y) <= threshold;
+        }
+        for (let i = 0; i < d.points.length - 1; i++) {
+            if (distToSegment(pt, d.points[i], d.points[i + 1]) <= threshold) {
+                return true;
+            }
+        }
+    }
+    return false;
+};
 
 const getAngle = (p1: { x: number, y: number }, p2: { x: number, y: number }, p3: { x: number, y: number }) => {
     // Calculate angle at p2
@@ -80,6 +134,14 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
     const isSeekingRef = useRef(false); // Strict Seek Lock
     const seekTimeoutRef = useRef<NodeJS.Timeout | null>(null); // Debounce
     const wasPlayingRef = useRef(false);
+    const isErasingRef = useRef(false);
+
+    const eraseAtPoint = (pt: { x: number; y: number }) => {
+        setDrawings((prev) => {
+            const next = prev.filter((d) => !isPointNearDrawing(pt, d, 18));
+            return next.length === prev.length ? prev : next;
+        });
+    };
 
     // SYNC CONTROLS
     const togglePlay = () => {
@@ -364,6 +426,12 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
             return;
         }
 
+        if (tool === 'eraser') {
+            isErasingRef.current = true;
+            eraseAtPoint(pt);
+            return;
+        }
+
         if (tool === 'text') {
             // Open Custom Text Modal instead of prompt
             setTextModal({ isOpen: true, x: pt.x, y: pt.y, text: '' });
@@ -376,6 +444,13 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
 
     const handleMouseMove = (e: MouseEvent) => {
         const pt = getPoint(e);
+
+        if (tool === 'eraser') {
+            if (isErasingRef.current) {
+                eraseAtPoint(pt);
+            }
+            return;
+        }
 
         if (draggingPoint) {
             const newDrawings = [...drawings];
@@ -411,6 +486,10 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
     };
 
     const handleMouseUp = (e: MouseEvent) => {
+        if (isErasingRef.current) {
+            isErasingRef.current = false;
+            return;
+        }
         if (draggingPoint) {
             setDraggingPoint(null);
             return;
@@ -494,6 +573,11 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
             });
             return;
         }
+        if (tool === 'eraser') {
+            isErasingRef.current = true;
+            eraseAtPoint(pt);
+            return;
+        }
         if (tool === 'text') {
             setTextModal({ isOpen: true, x: pt.x, y: pt.y, text: '' });
             setTimeout(() => textInputRef.current?.focus(), 100);
@@ -505,6 +589,13 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
     const handleTouchMove = (e: React.TouchEvent) => {
         e.preventDefault();
         const pt = getTouchPoint(e);
+
+        if (tool === 'eraser') {
+            if (isErasingRef.current) {
+                eraseAtPoint(pt);
+            }
+            return;
+        }
 
         if (draggingPoint) {
             const newDrawings = [...drawings];
@@ -531,6 +622,10 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
 
     const handleTouchEnd = (e: React.TouchEvent) => {
         e.preventDefault();
+        if (isErasingRef.current) {
+            isErasingRef.current = false;
+            return;
+        }
         if (draggingPoint) {
             setDraggingPoint(null);
             return;
@@ -909,10 +1004,11 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
                 {/* Transparent Retina DPR Drawing Overlay */}
                 <canvas
                     ref={canvasRef}
-                    className={`absolute inset-0 z-30 w-full h-full touch-none bg-transparent ${tool !== 'none' ? 'cursor-crosshair' : 'cursor-default'}`}
+                    className={`absolute inset-0 z-30 w-full h-full touch-none bg-transparent ${tool === 'eraser' ? 'cursor-cell' : tool !== 'none' ? 'cursor-crosshair' : 'cursor-default'}`}
                     onMouseDown={handleMouseDown}
                     onMouseMove={handleMouseMove}
                     onMouseUp={handleMouseUp}
+                    onMouseLeave={() => { isErasingRef.current = false; }}
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
                     onTouchEnd={handleTouchEnd}
@@ -1017,6 +1113,15 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
                     <button title="Add Text" onClick={() => setTool('text')} className={`p-4 rounded-xl transition-all ${tool === 'text' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-neutral-800'}`}>
                         <Type className="w-6 h-6" />
                     </button>
+                    <button
+                        type="button"
+                        title="Eraser (Click or drag over annotations)"
+                        aria-label="Eraser"
+                        onClick={() => setTool(tool === 'eraser' ? 'none' : 'eraser')}
+                        className={`p-4 rounded-xl transition-all ${tool === 'eraser' ? 'bg-red-600 text-white shadow-md' : 'text-gray-400 hover:bg-neutral-800 hover:text-white'}`}
+                    >
+                        <Eraser className="w-6 h-6" />
+                    </button>
 
                     <div className="w-px h-8 bg-neutral-800 mx-2"></div>
                     <button onClick={() => setDrawings([])} className="p-4 rounded-xl text-red-500 hover:bg-red-900/20" title="Clear All">
@@ -1077,6 +1182,7 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, v
                         <li className="flex items-center gap-2"><Triangle className="w-3 h-3 text-blue-500" /> <span>Angle (Spawns Tool)</span></li>
                         <li className="flex items-center gap-2"><Pen className="w-3 h-3 text-blue-500" /> <span>Freehand Scribble</span></li>
                         <li className="flex items-center gap-2"><Type className="w-3 h-3 text-blue-500" /> <span>Add Text Label</span></li>
+                        <li className="flex items-center gap-2"><Eraser className="w-3 h-3 text-red-500" /> <span>Eraser (Click / Drag)</span></li>
                     </ul>
                 </div>
                 <div>
