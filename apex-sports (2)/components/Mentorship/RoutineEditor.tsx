@@ -1,7 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Clock, Save, Edit2, RotateCcw, Download } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Plus, Trash2, Clock, Save, RotateCcw, Download, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import jsPDF from 'jspdf';
+import { supabase, formatSupabaseError, getAuthenticatedUserId } from '../../lib/supabase';
 
 interface RoutineBlock {
     id: string;
@@ -36,31 +37,103 @@ interface RoutineEditorProps {
 
 const RoutineEditor: React.FC<RoutineEditorProps> = ({ athleteName, tier }) => {
     const [activeTab, setActiveTab] = useState<'game' | 'practice' | 'daily'>('game');
-    const [gameRoutine, setGameRoutine] = useState<RoutineBlock[]>([]);
-    const [practiceRoutine, setPracticeRoutine] = useState<RoutineBlock[]>([]);
-    const [dailyRoutine, setDailyRoutine] = useState<RoutineBlock[]>([]);
+    const [gameRoutine, setGameRoutine] = useState<RoutineBlock[]>(DEFAULT_GAMEDAY);
+    const [practiceRoutine, setPracticeRoutine] = useState<RoutineBlock[]>(DEFAULT_PRACTICE);
+    const [dailyRoutine, setDailyRoutine] = useState<RoutineBlock[]>(DEFAULT_DAILY);
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+    const [savedBadge, setSavedBadge] = useState(false);
 
-    // Load from LocalStorage
-    useEffect(() => {
-        const saved = localStorage.getItem('apex_routines');
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            setGameRoutine(parsed.game || DEFAULT_GAMEDAY);
-            setPracticeRoutine(parsed.practice || DEFAULT_PRACTICE);
-            setDailyRoutine(parsed.daily || DEFAULT_DAILY);
-        } else {
-            setGameRoutine(DEFAULT_GAMEDAY);
-            setPracticeRoutine(DEFAULT_PRACTICE);
-            setDailyRoutine(DEFAULT_DAILY);
+    const fetchRoutines = useCallback(async () => {
+        setLoading(true);
+        setSaveError(null);
+        try {
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) {
+                setSaveError(authErr || 'Sign in to load and save your routines.');
+                return;
+            }
+
+            const { data, error } = await supabase
+                .from('athlete_portal_state')
+                .select('routines')
+                .eq('athlete_id', userId)
+                .maybeSingle();
+
+            if (error) {
+                setSaveError(formatSupabaseError('athlete_portal_state.select(routines)', error));
+                return;
+            }
+
+            const parsed = data?.routines as any;
+            if (parsed && (Array.isArray(parsed.game) || Array.isArray(parsed.practice) || Array.isArray(parsed.daily))) {
+                setGameRoutine(Array.isArray(parsed.game) ? parsed.game : DEFAULT_GAMEDAY);
+                setPracticeRoutine(Array.isArray(parsed.practice) ? parsed.practice : DEFAULT_PRACTICE);
+                setDailyRoutine(Array.isArray(parsed.daily) ? parsed.daily : DEFAULT_DAILY);
+            } else {
+                setGameRoutine(DEFAULT_GAMEDAY);
+                setPracticeRoutine(DEFAULT_PRACTICE);
+                setDailyRoutine(DEFAULT_DAILY);
+            }
+            setHasUnsavedChanges(false);
+        } catch (err: any) {
+            setSaveError(formatSupabaseError('athlete_portal_state.select(routines).catch', err));
+        } finally {
+            setLoading(false);
         }
     }, []);
 
-    const handleSave = () => {
-        const data = { game: gameRoutine, practice: practiceRoutine, daily: dailyRoutine };
-        localStorage.setItem('apex_routines', JSON.stringify(data));
-        setHasUnsavedChanges(false);
-        // Could add toast notification here
+    useEffect(() => {
+        fetchRoutines();
+    }, [fetchRoutines]);
+
+    const handleSave = async () => {
+        setSaving(true);
+        setSaveError(null);
+        setSavedBadge(false);
+        try {
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) {
+                setSaveError(authErr || 'You must be signed in to save routines.');
+                return;
+            }
+
+            const payload = { game: gameRoutine, practice: practiceRoutine, daily: dailyRoutine };
+            const { data, error } = await supabase
+                .from('athlete_portal_state')
+                .upsert(
+                    {
+                        athlete_id: userId,
+                        routines: payload,
+                        updated_at: new Date().toISOString(),
+                    },
+                    { onConflict: 'athlete_id' }
+                )
+                .select('routines')
+                .single();
+
+            if (error) {
+                setSaveError(formatSupabaseError('athlete_portal_state.upsert(routines)', error));
+                return;
+            }
+
+            if (data?.routines) {
+                const synced = data.routines as any;
+                if (Array.isArray(synced.game)) setGameRoutine(synced.game);
+                if (Array.isArray(synced.practice)) setPracticeRoutine(synced.practice);
+                if (Array.isArray(synced.daily)) setDailyRoutine(synced.daily);
+            }
+
+            setHasUnsavedChanges(false);
+            setSavedBadge(true);
+            window.setTimeout(() => setSavedBadge(false), 3000);
+        } catch (err: any) {
+            setSaveError(formatSupabaseError('athlete_portal_state.upsert(routines).catch', err));
+        } finally {
+            setSaving(false);
+        }
     };
 
     const updateRoutine = (newRoutine: RoutineBlock[]) => {
@@ -227,8 +300,31 @@ const RoutineEditor: React.FC<RoutineEditorProps> = ({ athleteName, tier }) => {
                 </div>
             </div>
 
+            {/* Inline Error & Saved Confirmation Banners */}
+            {saveError && (
+                <div className="p-4 rounded-xl bg-red-950/60 border border-red-800/80 flex items-start gap-3 text-xs text-red-100">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <div>
+                        <p className="font-bold text-red-200 uppercase tracking-wider">Routine Save / Sync Error</p>
+                        <p className="leading-relaxed mt-0.5">{saveError}</p>
+                    </div>
+                </div>
+            )}
+
+            {savedBadge && (
+                <div className="p-3 rounded-xl bg-green-950/60 border border-green-700/60 flex items-center gap-2 text-xs text-green-200 font-bold">
+                    <CheckCircle className="w-4 h-4 text-green-400" />
+                    <span>Saved</span>
+                </div>
+            )}
+
             <div className="space-y-4">
-                {displayedRoutine.sort((a, b) => a.time.localeCompare(b.time)).map((block) => (
+                {loading ? (
+                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-gray-500 text-xs font-mono uppercase">
+                        <Loader2 className="w-5 h-5 animate-spin text-white" />
+                        <span>Loading Routines...</span>
+                    </div>
+                ) : displayedRoutine.sort((a, b) => a.time.localeCompare(b.time)).map((block) => (
                     <div key={block.id} className="bg-neutral-900 border border-neutral-800 p-4 rounded-xl flex flex-col md:flex-row gap-4 items-start md:items-center group hover:border-neutral-700 transition-colors">
                         <div className="flex items-center gap-3 w-full md:w-32 bg-black/40 p-2 rounded-lg border border-neutral-800">
                             <Clock className="w-4 h-4 text-gray-500" />
@@ -284,15 +380,15 @@ const RoutineEditor: React.FC<RoutineEditorProps> = ({ athleteName, tier }) => {
                 >
                     <Download className="w-6 h-6" />
                 </button>
-                {hasUnsavedChanges && (
-                    <button
-                        onClick={handleSave}
-                        className="bg-green-500 text-black p-4 rounded-full shadow-lg shadow-green-900/20 hover:scale-110 transition-transform animate-bounce"
-                        title="Save Changes"
-                    >
-                        <Save className="w-6 h-6" />
-                    </button>
-                )}
+                <button
+                    type="button"
+                    disabled={saving || loading}
+                    onClick={handleSave}
+                    className={`p-4 rounded-full shadow-lg hover:scale-110 transition-transform disabled:opacity-50 ${hasUnsavedChanges ? 'bg-green-500 text-black shadow-green-900/20 animate-bounce' : 'bg-white text-black'}`}
+                    title="Save Changes"
+                >
+                    {saving ? <Loader2 className="w-6 h-6 animate-spin" /> : <Save className="w-6 h-6" />}
+                </button>
                 <button
                     onClick={resetDefaults}
                     className="bg-neutral-800 text-gray-400 p-4 rounded-full shadow-lg hover:text-white hover:scale-110 transition-transform"

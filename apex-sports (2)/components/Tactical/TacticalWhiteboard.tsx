@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Save, Eraser, Trash2, MousePointer, Pen, ArrowRight, Minus, UserPlus, UserMinus, FolderOpen, Type, Mic, Square } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Save, Eraser, Trash2, MousePointer, Pen, ArrowRight, Minus, UserPlus, UserMinus, FolderOpen, Type, Mic, Square, AlertCircle, CheckCircle } from 'lucide-react';
+import { supabase, formatSupabaseError, getAuthenticatedUserId } from '../../lib/supabase';
 
 interface Token {
     id: number;
@@ -46,32 +47,48 @@ export const TacticalWhiteboard: React.FC<{ theme?: any }> = ({ theme }) => {
 
     // Saved Plays
     const [savedPlays, setSavedPlays] = useState<SavedPlay[]>([]);
+    const [tacticsError, setTacticsError] = useState<string | null>(null);
+    const [tacticsSaved, setTacticsSaved] = useState(false);
 
     // Screen Recording
     const [isRecording, setIsRecording] = useState(false);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
 
-    useEffect(() => {
+    const fetchSavedPlays = useCallback(async () => {
+        setTacticsError(null);
         try {
-            const raw = localStorage.getItem('apex_tactics');
-            if (raw) {
-                const loaded = JSON.parse(raw);
-                // Safe migration/check
-                const safeLoaded = loaded.map((p: any) => ({
-                    ...p,
-                    id: p.id || String(Date.now() + Math.random()), // Fallback ID
-                    type: ['full', 'half', 'pc'].includes(p.type) ? p.type : 'full', // Fallback type
-                    tokens: p.tokens || [],
-                    elements: p.elements || []
-                }));
-                setSavedPlays(safeLoaded);
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) return;
+
+            const { data, error } = await supabase
+                .from('athlete_portal_state')
+                .select('tactics')
+                .eq('athlete_id', userId)
+                .maybeSingle();
+
+            if (error) {
+                setTacticsError(formatSupabaseError('athlete_portal_state.select(tactics)', error));
+                return;
             }
-        } catch (e) {
-            console.error("Failed to load saved plays", e);
-            setSavedPlays([]);
+
+            const loaded = Array.isArray(data?.tactics) ? data.tactics : [];
+            const safeLoaded: SavedPlay[] = loaded.map((p: any) => ({
+                ...p,
+                id: p.id || String(Date.now() + Math.random()),
+                type: ['full', 'half', 'pc'].includes(p.type) ? p.type : 'full',
+                tokens: p.tokens || [],
+                elements: p.elements || []
+            }));
+            setSavedPlays(safeLoaded);
+        } catch (err: any) {
+            setTacticsError(formatSupabaseError('athlete_portal_state.select(tactics).catch', err));
         }
-        resetBoard();
     }, []);
+
+    useEffect(() => {
+        fetchSavedPlays();
+        resetBoard();
+    }, [fetchSavedPlays]);
 
     const resetBoard = (targetView: 'full' | 'half' | 'pc' | undefined = undefined) => {
         const viewToUse = targetView || view;
@@ -292,23 +309,57 @@ export const TacticalWhiteboard: React.FC<{ theme?: any }> = ({ theme }) => {
         setIsDragging(null);
     };
 
-    // --- SAVED PLAYS ---
-    const saveCurrentPlay = () => {
+    // --- SAVED PLAYS (Supabase Persisted) ---
+    const persistPlays = async (updated: SavedPlay[]) => {
+        setTacticsError(null);
+        setTacticsSaved(false);
+        try {
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) {
+                setTacticsError(authErr || 'Sign in to save tactics.');
+                return;
+            }
+
+            const { error } = await supabase
+                .from('athlete_portal_state')
+                .upsert(
+                    {
+                        athlete_id: userId,
+                        tactics: updated,
+                        updated_at: new Date().toISOString(),
+                    },
+                    { onConflict: 'athlete_id' }
+                )
+                .select('tactics')
+                .single();
+
+            if (error) {
+                setTacticsError(formatSupabaseError('athlete_portal_state.upsert(tactics)', error));
+                return;
+            }
+
+            await fetchSavedPlays();
+            setTacticsSaved(true);
+            window.setTimeout(() => setTacticsSaved(false), 3000);
+        } catch (err: any) {
+            setTacticsError(formatSupabaseError('athlete_portal_state.upsert(tactics).catch', err));
+        }
+    };
+
+    const saveCurrentPlay = async () => {
         const name = prompt("Name this tactic:");
-        if (!name) return;
+        if (!name || !name.trim()) return;
 
         const newPlay: SavedPlay = {
             id: Date.now().toString(),
-            name,
+            name: name.trim(),
             tokens,
             elements,
             type: view,
             date: new Date().toLocaleDateString()
         };
 
-        const updated = [...savedPlays, newPlay];
-        setSavedPlays(updated);
-        localStorage.setItem('apex_tactics', JSON.stringify(updated));
+        await persistPlays([...savedPlays, newPlay]);
     };
 
     const loadPlay = (play: SavedPlay) => {
@@ -321,12 +372,11 @@ export const TacticalWhiteboard: React.FC<{ theme?: any }> = ({ theme }) => {
         }
     };
 
-    const deletePlay = (id: string | undefined) => {
+    const deletePlay = async (id: string | undefined) => {
         if (!id) return;
         if (confirm("Delete this play?")) {
             const updated = savedPlays.filter(p => p.id !== id);
-            setSavedPlays(updated);
-            localStorage.setItem('apex_tactics', JSON.stringify(updated));
+            await persistPlays(updated);
         }
     };
 
@@ -395,6 +445,21 @@ export const TacticalWhiteboard: React.FC<{ theme?: any }> = ({ theme }) => {
 
     return (
         <div className="flex flex-col gap-6 h-full">
+            {tacticsError && (
+                <div className="p-4 rounded-2xl bg-red-950/60 border border-red-800/80 flex items-start gap-3 text-xs text-red-100">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <div>
+                        <p className="font-bold text-red-200 uppercase tracking-wider">Tactics Save / Sync Error</p>
+                        <p className="leading-relaxed mt-0.5">{tacticsError}</p>
+                    </div>
+                </div>
+            )}
+            {tacticsSaved && (
+                <div className="p-3 rounded-2xl bg-green-950/60 border border-green-700/60 flex items-center gap-2 text-xs text-green-200 font-bold">
+                    <CheckCircle className="w-4 h-4 text-green-400" />
+                    <span>Saved</span>
+                </div>
+            )}
             <div className={`flex flex-col h-full rounded-3xl overflow-hidden border flex-1 shadow-2xl relative transition-colors ${isPRG ? 'bg-[#0a0a2a] border-[#ceb888]/30' : 'bg-neutral-900 border-blue-500/30'}`}>
 
                 {/* TOOLBAR */}

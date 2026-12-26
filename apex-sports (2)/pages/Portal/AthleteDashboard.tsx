@@ -15,14 +15,14 @@ import {
     Activity, Shield, Battery, TrendingUp, ChevronRight, Lock, User, LogOut, MonitorPlay, Home, CheckSquare, BarChart2, Sliders, Layers, Info, Video, Users, Brain, Award, Triangle, Download,
     Calendar, ChevronLeft, Dumbbell, Settings, Edit3, Check, Clock, MapPin, MessageSquare, Play, Search, Sparkles // Added Check, Clock, MapPin, MessageSquare, Play, Search, Sparkles
 } from 'lucide-react';
-import { updateAthleteGoals, updateCoachReview } from '../../utils/googleIntegration';
+import { updateCoachReview } from '../../utils/googleIntegration';
 import { VideoLab } from '../../components/VideoLab/VideoLab';
 import { ApexAgent } from '../../components/ApexAI/ApexAgent';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { generateTechnicalReport, generateDevelopmentReport, generateExecutiveReport, generateQuarterlyReport } from '../../services/ReportService';
 import { PortalCoaching } from '../../components/Coaching/PortalCoaching';
-import { supabase } from '../../lib/supabase';
+import { supabase, formatSupabaseError, getAuthenticatedUserId } from '../../lib/supabase';
 
 
 
@@ -206,6 +206,9 @@ const AthleteDashboard: React.FC = () => {
         why: ''
     });
     const [isEditingGoals, setIsEditingGoals] = useState(false);
+    const [isSavingGoals, setIsSavingGoals] = useState(false);
+    const [goalsError, setGoalsError] = useState<string | null>(null);
+    const [goalsSaved, setGoalsSaved] = useState(false);
 
     // COACH REVIEW STATE (Physical Dash)
     const [isEditingReview, setIsEditingReview] = useState(false);
@@ -243,22 +246,58 @@ const AthleteDashboard: React.FC = () => {
         setIsReviewSaving(false);
     };
 
-    // Initialize Goals from LocalStorage (or Athlete Data if available in future)
+    // Load Dashboard Goals directly from Supabase public.athlete_portal_state
     useEffect(() => {
-        if (athlete?.id) {
-            const saved = localStorage.getItem(`apex_goals_${athlete.id}`);
-            if (saved) {
-                setGoals(JSON.parse(saved));
-            } else if (athlete.email === 'admin@apexsports.co.za') {
-                // Default for Admin/Demo
-                setGoals({
-                    year: "Win the League Title & Achieve 90% Pass Completion",
-                    process: "1. Sleep 8+ Hours\n2. Track Wellness Daily\n3. Visualise before every game",
-                    why: "To prove to myself that I can compete at the highest level."
-                });
+        let active = true;
+        const loadDashboardGoals = async () => {
+            if (!athlete?.id) return;
+            try {
+                const { userId, error: authErr } = await getAuthenticatedUserId();
+                if (!active) return;
+                if (authErr || !userId) {
+                    if (athlete.email === 'admin@apexsports.co.za') {
+                        setGoals({
+                            year: "Win the League Title & Achieve 90% Pass Completion",
+                            process: "1. Sleep 8+ Hours\n2. Track Wellness Daily\n3. Visualise before every game",
+                            why: "To prove to myself that I can compete at the highest level."
+                        });
+                    }
+                    return;
+                }
+
+                const { data, error } = await supabase
+                    .from('athlete_portal_state')
+                    .select('dashboard_goals')
+                    .eq('athlete_id', userId)
+                    .maybeSingle();
+
+                if (!active) return;
+
+                if (error) {
+                    setGoalsError(formatSupabaseError('athlete_portal_state.select(dashboard_goals)', error));
+                    return;
+                }
+
+                const saved = data?.dashboard_goals as any;
+                if (saved && (typeof saved.year === 'string' || typeof saved.process === 'string' || typeof saved.why === 'string')) {
+                    setGoals({
+                        year: saved.year || '',
+                        process: saved.process || '',
+                        why: saved.why || '',
+                    });
+                }
+            } catch (err: any) {
+                if (active) {
+                    setGoalsError(formatSupabaseError('athlete_portal_state.select(dashboard_goals).catch', err));
+                }
             }
-        }
-    }, [athlete?.id]);
+        };
+
+        loadDashboardGoals();
+        return () => {
+            active = false;
+        };
+    }, [athlete?.id, athlete?.email]);
 
     if (!athlete) {
         if (searchTimeout) {
@@ -380,13 +419,51 @@ const AthleteDashboard: React.FC = () => {
 
     // Initialize Goals from LocalStorage (or Athlete Data if available in future) (Moved to top)
 
-    const handleSaveGoals = () => {
-        setIsEditingGoals(false);
-        if (athlete?.id) {
-            // Local Save
-            localStorage.setItem(`apex_goals_${athlete.id}`, JSON.stringify(goals));
-            // Cloud Sync
-            updateAthleteGoals(athlete.email, goals);
+    const handleSaveGoals = async () => {
+        setIsSavingGoals(true);
+        setGoalsError(null);
+        setGoalsSaved(false);
+        try {
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) {
+                setGoalsError(authErr || 'You must be signed in to save your goals.');
+                return;
+            }
+
+            const { data, error } = await supabase
+                .from('athlete_portal_state')
+                .upsert(
+                    {
+                        athlete_id: userId,
+                        dashboard_goals: goals,
+                        updated_at: new Date().toISOString(),
+                    },
+                    { onConflict: 'athlete_id' }
+                )
+                .select('dashboard_goals')
+                .single();
+
+            if (error) {
+                setGoalsError(formatSupabaseError('athlete_portal_state.upsert(dashboard_goals)', error));
+                return;
+            }
+
+            if (data?.dashboard_goals) {
+                const synced = data.dashboard_goals as any;
+                setGoals({
+                    year: synced.year || '',
+                    process: synced.process || '',
+                    why: synced.why || '',
+                });
+            }
+
+            setIsEditingGoals(false);
+            setGoalsSaved(true);
+            window.setTimeout(() => setGoalsSaved(false), 3000);
+        } catch (err: any) {
+            setGoalsError(formatSupabaseError('athlete_portal_state.upsert(dashboard_goals).catch', err));
+        } finally {
+            setIsSavingGoals(false);
         }
     };
 
@@ -677,7 +754,46 @@ const AthleteDashboard: React.FC = () => {
                 </div>
             </div>
 
-            {/* --- NEW: EDITABLE GOALS SECTION --- */}
+            {/* --- EDITABLE GOALS SECTION (Supabase Persisted) --- */}
+            {goalsError && (
+                <div className="p-4 rounded-2xl bg-red-950/60 border border-red-800/80 flex items-start gap-3 text-xs text-red-100">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <div>
+                        <p className="font-bold text-red-200 uppercase tracking-wider">Goals Save / Sync Error</p>
+                        <p className="leading-relaxed mt-0.5">{goalsError}</p>
+                    </div>
+                </div>
+            )}
+            {goalsSaved && (
+                <div className="p-3 rounded-2xl bg-green-950/60 border border-green-700/60 flex items-center gap-2 text-xs text-green-200 font-bold">
+                    <CheckCircle className="w-4 h-4 text-green-400" />
+                    <span>Saved to Supabase</span>
+                </div>
+            )}
+            {isEditingGoals && (
+                <div className="flex justify-end gap-2">
+                    <button
+                        type="button"
+                        disabled={isSavingGoals}
+                        onClick={() => {
+                            setIsEditingGoals(false);
+                            setGoalsError(null);
+                        }}
+                        className="px-4 py-2 rounded-xl border border-neutral-700 text-xs font-bold uppercase text-slate-300 hover:text-white"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        disabled={isSavingGoals}
+                        onClick={handleSaveGoals}
+                        className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-bold uppercase disabled:opacity-50"
+                    >
+                        <Save className="w-4 h-4" />
+                        <span>{isSavingGoals ? 'Saving...' : 'Save Goals'}</span>
+                    </button>
+                </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {/* Year Goals */}
                 <div className={`${homeCardClass} p-6 rounded-3xl relative group`}>

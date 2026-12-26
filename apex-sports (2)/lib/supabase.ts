@@ -469,3 +469,43 @@ export const fetchSpatAssessmentsForAthlete = async (
 
   return { data: rows, error: null };
 };
+
+export const formatSupabaseError = (context: string, error: any): string => {
+  console.error(`[Supabase Error] ${context}:`, {
+    code: error?.code ?? null,
+    message: error?.message ?? null,
+    details: error?.details ?? null,
+    hint: error?.hint ?? null,
+    raw: error,
+  });
+  const parts = [
+    error?.message || 'Unexpected database error.',
+    error?.code ? `[${error.code}]` : '',
+    error?.details ? `— ${error.details}` : '',
+    error?.hint ? `(Hint: ${error.hint})` : '',
+  ].filter(Boolean);
+  return parts.join(' ');
+};
+
+export const getAuthenticatedUserId = async (): Promise<{
+  userId: string | null;
+  error: string | null;
+}> => {
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error) {
+    return { userId: null, error: formatSupabaseError('auth.getSession', error) };
+  }
+
+  if (!session?.user?.id) {
+    return {
+      userId: null,
+      error: 'No active Supabase session found. Please sign in at /portal to save your data.',
+    };
+  }
+
+  return { userId: session.user.id, error: null };
+};

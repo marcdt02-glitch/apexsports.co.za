@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Download, Save, Target, Brain, Activity, Shield, Zap, Info, Check, Printer, X, Layout as LayoutIcon, Calendar, List, Award, Menu as MenuIcon } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Download, Save, Target, Brain, Activity, Shield, Zap, Info, Check, Printer, X, Layout as LayoutIcon, Calendar, List, Award, Menu as MenuIcon, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { updateAthleteGoals } from '../utils/googleIntegration';
+import { supabase, formatSupabaseError, getAuthenticatedUserId } from '../lib/supabase';
 
 // --- Types ---
 type Tab = 'seasonOutcome' | 'seasonProcess' | 'monthly' | 'weekly' | 'cycleReview';
@@ -66,45 +66,80 @@ const CustomTooltip = ({ title, items }: { title: string, items: string[] }) => 
 interface GoalSettingProps {
     athleteName: string;
     tier: string;
-    email: string;
+    email?: string;
     initialGoals?: any;
 }
 
-const GoalSetting: React.FC<GoalSettingProps> = ({ athleteName, tier, email, initialGoals }) => {
+const DEFAULT_GOALS_DATA: GoalsData = {
+    seasonOutcome: { psychological: '', technical: '', tactical: '', physical: '' },
+    seasonProcess: { psychological: '', technical: '', tactical: '', physical: '' },
+    monthly: { psychological: '', technical: '', tactical: '', physical: '' },
+    weekly: { psychological: '', technical: '', tactical: '', physical: '' },
+    cycleReview: {
+        ratings: { psychological: 5, technical: 5, tactical: 5, physical: 5 },
+        win: '',
+        friction: '',
+        pivot: ''
+    }
+};
+
+const mergeGoalsData = (raw: any): GoalsData => ({
+    seasonOutcome: { ...DEFAULT_GOALS_DATA.seasonOutcome, ...(raw?.seasonOutcome || {}) },
+    seasonProcess: { ...DEFAULT_GOALS_DATA.seasonProcess, ...(raw?.seasonProcess || {}) },
+    monthly: { ...DEFAULT_GOALS_DATA.monthly, ...(raw?.monthly || {}) },
+    weekly: { ...DEFAULT_GOALS_DATA.weekly, ...(raw?.weekly || {}) },
+    cycleReview: {
+        ratings: { ...DEFAULT_GOALS_DATA.cycleReview.ratings, ...(raw?.cycleReview?.ratings || {}) },
+        win: typeof raw?.cycleReview?.win === 'string' ? raw.cycleReview.win : '',
+        friction: typeof raw?.cycleReview?.friction === 'string' ? raw.cycleReview.friction : '',
+        pivot: typeof raw?.cycleReview?.pivot === 'string' ? raw.cycleReview.pivot : '',
+    },
+});
+
+const GoalSetting: React.FC<GoalSettingProps> = ({ athleteName, tier }) => {
     const [activeTab, setActiveTab] = useState<Tab>('seasonOutcome');
-    const [goals, setGoals] = useState<GoalsData>({
-        seasonOutcome: { psychological: '', technical: '', tactical: '', physical: '' },
-        seasonProcess: { psychological: '', technical: '', tactical: '', physical: '' },
-        monthly: { psychological: '', technical: '', tactical: '', physical: '' },
-        weekly: { psychological: '', technical: '', tactical: '', physical: '' },
-        cycleReview: {
-            ratings: { psychological: 5, technical: 5, tactical: 5, physical: 5 },
-            win: '',
-            friction: '',
-            pivot: ''
-        }
-    });
-
-    // Load Initial Data
-    useEffect(() => {
-        if (initialGoals) {
-            console.log("📥 Loading Initial Goals:", initialGoals);
-            try {
-                setGoals(prev => ({
-                    ...prev,
-                    seasonOutcome: typeof initialGoals.year === 'string' && initialGoals.year.startsWith('{') ? JSON.parse(initialGoals.year) : prev.seasonOutcome,
-                    seasonProcess: typeof initialGoals.process === 'string' && initialGoals.process.startsWith('{') ? JSON.parse(initialGoals.process) : prev.seasonProcess,
-                    cycleReview: typeof initialGoals.why === 'string' && initialGoals.why.startsWith('{') ? JSON.parse(initialGoals.why) : prev.cycleReview
-                }));
-            } catch (e) {
-                console.error("Failed to parse initial goals", e);
-            }
-        }
-    }, [initialGoals]);
-
+    const [goals, setGoals] = useState<GoalsData>(DEFAULT_GOALS_DATA);
+    const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+    const [savedBadge, setSavedBadge] = useState(false);
     const [showExportModal, setShowExportModal] = useState(false);
     const [exportSelection, setExportSelection] = useState<Tab[]>(['seasonOutcome', 'seasonProcess', 'monthly', 'weekly', 'cycleReview']);
+
+    const fetchGoalsFromSupabase = useCallback(async () => {
+        setIsLoading(true);
+        setSaveError(null);
+        try {
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) {
+                setSaveError(authErr || 'Sign in to load and save your goals.');
+                return;
+            }
+
+            const { data, error } = await supabase
+                .from('athlete_portal_state')
+                .select('mentorship_goals')
+                .eq('athlete_id', userId)
+                .maybeSingle();
+
+            if (error) {
+                setSaveError(formatSupabaseError('athlete_portal_state.select(mentorship_goals)', error));
+                return;
+            }
+
+            if (data?.mentorship_goals && Object.keys(data.mentorship_goals).length > 0) {
+                setGoals(mergeGoalsData(data.mentorship_goals));
+            }
+        } catch (err: any) {
+            setSaveError(formatSupabaseError('athlete_portal_state.select.catch', err));
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchGoalsFromSupabase();
+    }, [fetchGoalsFromSupabase]);
 
     // Refs
     const printRef = useRef<HTMLDivElement>(null);
@@ -130,22 +165,40 @@ const GoalSetting: React.FC<GoalSettingProps> = ({ athleteName, tier, email, ini
 
     const handleSave = async () => {
         setIsSaving(true);
+        setSaveError(null);
+        setSavedBadge(false);
         try {
-            const payload = {
-                year: JSON.stringify(goals.seasonOutcome),
-                process: JSON.stringify(goals.seasonProcess),
-                why: JSON.stringify(goals.cycleReview)
-            };
-
-            const success = await updateAthleteGoals(email, payload);
-            if (success) {
-                alert("✅ Goals synced to APEX Database!");
-            } else {
-                alert("❌ Sync failed. Please try again.");
+            const { userId, error: authErr } = await getAuthenticatedUserId();
+            if (authErr || !userId) {
+                setSaveError(authErr || 'You must be signed in to save goals.');
+                return;
             }
-        } catch (e) {
-            console.error("Save error", e);
-            alert("Error saving goals.");
+
+            const { data, error } = await supabase
+                .from('athlete_portal_state')
+                .upsert(
+                    {
+                        athlete_id: userId,
+                        mentorship_goals: goals,
+                        updated_at: new Date().toISOString(),
+                    },
+                    { onConflict: 'athlete_id' }
+                )
+                .select('mentorship_goals')
+                .single();
+
+            if (error) {
+                setSaveError(formatSupabaseError('athlete_portal_state.upsert(mentorship_goals)', error));
+                return;
+            }
+
+            if (data?.mentorship_goals) {
+                setGoals(mergeGoalsData(data.mentorship_goals));
+            }
+            setSavedBadge(true);
+            window.setTimeout(() => setSavedBadge(false), 3000);
+        } catch (err: any) {
+            setSaveError(formatSupabaseError('athlete_portal_state.upsert.catch', err));
         } finally {
             setIsSaving(false);
         }
@@ -447,12 +500,51 @@ const GoalSetting: React.FC<GoalSettingProps> = ({ athleteName, tier, email, ini
                 </div>
             </div>
 
+            {/* Inline Error & Saved Confirmation Banners */}
+            {(saveError || savedBadge) && (
+                <div className="px-6 md:px-8 pt-2 relative z-20 space-y-2">
+                    {saveError && (
+                        <div className="p-3.5 rounded-xl bg-red-950/60 border border-red-800/80 flex items-start gap-3 text-xs text-red-100">
+                            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                            <div>
+                                <p className="font-bold text-red-200 uppercase tracking-wider">Goals Save / Sync Error</p>
+                                <p className="leading-relaxed mt-0.5">{saveError}</p>
+                            </div>
+                        </div>
+                    )}
+                    {savedBadge && (
+                        <div className="p-3 rounded-xl bg-green-950/60 border border-green-700/60 flex items-center gap-2 text-xs text-green-200 font-bold">
+                            <CheckCircle className="w-4 h-4 text-green-400" />
+                            <span>Saved</span>
+                        </div>
+                    )}
+                </div>
+            )}
+
             {/* Active Content Area */}
-            <div className="flex-grow p-6 md:p-8 relative z-10 pb-24 md:pb-8">
-                {activeTab === 'cycleReview'
+            <div className="flex-grow p-6 md:p-8 relative z-10 pb-24 md:pb-20">
+                {isLoading ? (
+                    <div className="py-16 flex flex-col items-center justify-center gap-3 text-gray-500 text-xs font-mono uppercase">
+                        <Loader2 className="w-6 h-6 animate-spin text-white" />
+                        <span>Loading Goals...</span>
+                    </div>
+                ) : activeTab === 'cycleReview'
                     ? renderCycleReview(false)
                     : renderGoalGrid(activeTab, false)
                 }
+            </div>
+
+            {/* Save Button (Visible on both desktop and mobile) */}
+            <div className="px-6 pb-4 md:p-0 md:absolute md:bottom-6 md:right-6 z-20 flex items-center justify-end gap-3">
+                <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={isSaving || isLoading}
+                    className="w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-white hover:bg-gray-200 text-black shadow-[0_0_20px_rgba(255,255,255,0.1)] transition-all text-xs font-black uppercase tracking-widest disabled:opacity-50"
+                >
+                    {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : savedBadge ? <CheckCircle className="w-4 h-4 text-green-600" /> : <Save className="w-4 h-4" />}
+                    {isSaving ? 'Saving...' : savedBadge ? 'Saved' : 'Save Updates'}
+                </button>
             </div>
 
             {/* Mobile Navigation: Bottom Sticky Bar */}
@@ -460,6 +552,7 @@ const GoalSetting: React.FC<GoalSettingProps> = ({ athleteName, tier, email, ini
                 {tabs.map((tab) => (
                     <button
                         key={tab.id}
+                        type="button"
                         onClick={() => setActiveTab(tab.id)}
                         className={`flex-1 flex flex-col items-center justify-center gap-1 py-2 transition-all ${activeTab === tab.id
                             ? 'text-white'
@@ -472,18 +565,6 @@ const GoalSetting: React.FC<GoalSettingProps> = ({ athleteName, tier, email, ini
                         <span className="text-[9px] font-bold uppercase tracking-wider">{tab.label}</span>
                     </button>
                 ))}
-            </div>
-
-            {/* Save Button (Floating for easy access) */}
-            <div className="absolute bottom-6 right-6 z-20 hidden md:block">
-                <button
-                    onClick={handleSave}
-                    disabled={isSaving}
-                    className="flex items-center gap-2 px-6 py-3 bg-white hover:bg-gray-200 text-black shadow-[0_0_20px_rgba(255,255,255,0.1)] transition-all text-xs font-black uppercase tracking-widest disabled:opacity-50"
-                >
-                    {isSaving ? <Activity className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    {isSaving ? 'Syncing...' : 'Save Updates'}
-                </button>
             </div>
 
             {/* --- HIDDEN PRINT AREA --- */}
