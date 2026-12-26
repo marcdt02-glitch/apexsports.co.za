@@ -168,6 +168,7 @@ const PortalLogin: React.FC = () => {
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
   const handledUserIdRef = useRef<string | null>(null);
+  const emailAuthInFlightRef = useRef<boolean>(false);
   const authAccessCodeRef = useRef<string>('');
   const verifiedCodeRef = useRef<string>('');
 
@@ -284,7 +285,7 @@ const PortalLogin: React.FC = () => {
   );
 
   const handleSignedInUser = useCallback(
-    async (user: User) => {
+    async (user: User, activeSession?: Session | null) => {
       if (handledUserIdRef.current === user.id) return;
       handledUserIdRef.current = user.id;
 
@@ -292,6 +293,24 @@ const PortalLogin: React.FC = () => {
       setOnboardingError(null);
 
       try {
+        // Ensure the shared Supabase client explicitly has the active session JWT attached before any RPC/table query
+        const resolvedSession = activeSession ?? (await supabase.auth.getSession()).data.session;
+        if (!resolvedSession?.access_token || !resolvedSession?.refresh_token) {
+          console.error('verify_user_team_code error: missing active session JWT', {
+            userId: user.id,
+            email: user.email,
+          });
+          await rejectAndSignOut('Session could not be established. Please sign in again.');
+          return;
+        }
+
+        if (!activeSession) {
+          await supabase.auth.setSession({
+            access_token: resolvedSession.access_token,
+            refresh_token: resolvedSession.refresh_token,
+          });
+        }
+
         // Atomically read + delete pending OAuth/email code & intent so they never leak to future logins
         const storedCode = consumePendingAccessCode();
         const storedIntent = consumePendingAuthIntent();
@@ -524,8 +543,8 @@ const PortalLogin: React.FC = () => {
         setSession(currentSession);
         setAuthLoading(false);
 
-        if (currentSession?.user) {
-          await handleSignedInUser(currentSession.user);
+        if (currentSession?.user && !emailAuthInFlightRef.current) {
+          await handleSignedInUser(currentSession.user, currentSession);
         }
       } catch (err) {
         console.error('Error initializing auth session:', err);
@@ -541,14 +560,18 @@ const PortalLogin: React.FC = () => {
       if (!mounted) return;
       setSession(nextSession);
 
+      // While handleEmailAuth is explicitly running setSession -> RPC, don't let onAuthStateChange race ahead
+      if (emailAuthInFlightRef.current) return;
+
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && nextSession?.user) {
         setAuthError(null);
         setAuthNotice(null);
         const signedInUser = nextSession.user;
+        const signedInSession = nextSession;
         // Defer outside Supabase's onAuthStateChange callback so the session JWT & auth lock finish committing before RPC calls
         window.setTimeout(() => {
-          if (mounted) {
-            void handleSignedInUser(signedInUser);
+          if (mounted && !emailAuthInFlightRef.current) {
+            void handleSignedInUser(signedInUser, signedInSession);
           }
         }, 0);
       } else if (event === 'SIGNED_OUT') {
@@ -637,13 +660,28 @@ const PortalLogin: React.FC = () => {
     const returnPath = window.location.pathname === '/login' ? '/login' : '/portal';
 
     setAuthBusy(true);
+    emailAuthInFlightRef.current = true;
     try {
       if (authMode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: trimmedEmail,
           password,
         });
         if (error) throw error;
+
+        if (!data.session?.access_token || !data.session?.refresh_token || !data.user) {
+          throw new Error('Sign-in succeeded but no active session token was returned. Please try again.');
+        }
+
+        // Explicitly bind the new JWT onto the shared Supabase client before calling verify_user_team_code
+        const { error: setSessionErr } = await supabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        });
+        if (setSessionErr) throw setSessionErr;
+
+        setSession(data.session);
+        await handleSignedInUser(data.user, data.session);
       } else {
         setFirstName(cleanFirst);
         setLastName(cleanLast);
@@ -666,7 +704,17 @@ const PortalLogin: React.FC = () => {
         });
         if (error) throw error;
 
-        if (data.user && !data.session) {
+        if (data.session?.access_token && data.session?.refresh_token && data.user) {
+          // Explicitly bind the new JWT onto the shared Supabase client before calling redeem_team_code
+          const { error: setSessionErr } = await supabase.auth.setSession({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token,
+          });
+          if (setSessionErr) throw setSessionErr;
+
+          setSession(data.session);
+          await handleSignedInUser(data.user, data.session);
+        } else if (data.user && !data.session) {
           setAuthNotice(
             'Account created. Check your email inbox to confirm your address, then return here with your Team / Access Code to sign in.'
           );
@@ -677,6 +725,7 @@ const PortalLogin: React.FC = () => {
       clearApexCachedStorage();
       setAuthError(err?.message || 'Authentication failed. Please check your credentials.');
     } finally {
+      emailAuthInFlightRef.current = false;
       setAuthBusy(false);
     }
   };
