@@ -1,8 +1,10 @@
-import React, { useRef, useState, useEffect, MouseEvent } from 'react';
-import { Play, Pause, Square, Circle, PenTool, Type, Save, Slash, MousePointer2, RotateCcw, FastForward, Rewind, Triangle, Download, Film, HelpCircle, Maximize, Zap, Pen, Volume2, VolumeX } from 'lucide-react';
+import React, { useRef, useState, useEffect, useCallback, MouseEvent } from 'react';
+import { Play, Pause, Square, Circle, PenTool, Type, Save, Slash, MousePointer2, RotateCcw, FastForward, Rewind, Triangle, Download, Film, HelpCircle, Maximize, Zap, Pen, Volume2, VolumeX, Info, X } from 'lucide-react';
 
 interface AnalysisPlayerProps {
     videoUrl?: string | null;
+    videoName?: string | null;
+    videoMimeType?: string | null;
     compareUrl?: string | null;
     onSave?: (data: any) => void;
 }
@@ -24,11 +26,26 @@ const getAngle = (p1: { x: number, y: number }, p2: { x: number, y: number }, p3
     return Math.acos((p12 * p12 + p23 * p23 - p13 * p13) / (2 * p12 * p23)) * 180 / Math.PI;
 }
 
-export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, compareUrl, onSave }) => {
+export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, videoName, videoMimeType, compareUrl, onSave }) => {
     const videoRef1 = useRef<HTMLVideoElement>(null);
     const videoRef2 = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const stageRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const recordCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const [codecHintDismissed, setCodecHintDismissed] = useState(false);
+    const [videoDecodeWarning, setVideoDecodeWarning] = useState(false);
+
+    const isLikelyMovOrHevc = Boolean(
+        (videoMimeType && /quicktime|hevc|h265/i.test(videoMimeType)) ||
+        (videoName && /\.mov(\b|$)/i.test(videoName)) ||
+        (videoUrl && /\.mov(\?|$)/i.test(videoUrl))
+    );
+
+    useEffect(() => {
+        setCodecHintDismissed(false);
+        setVideoDecodeWarning(false);
+    }, [videoUrl, videoName, videoMimeType]);
 
     const handleFullScreen = () => {
         if (containerRef.current) {
@@ -212,12 +229,17 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, c
             const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || "video/webm";
             const ext = mime.includes("mp4") ? "mp4" : "webm";
 
-            // 1. Capture Canvas Stream (Video)
-            if (!canvasRef.current) {
-                alert("Canvas not ready for recording.");
+            // 1. Capture Composited Offscreen Canvas Stream (Video + Retina Overlay) ONLY while recording
+            if (!canvasRef.current || !videoRef1.current) {
+                alert("Video not ready for recording.");
                 return;
             }
-            const canvasStream = canvasRef.current.captureStream(30); // 30 FPS
+            const recCanvas = document.createElement('canvas');
+            const vEl = videoRef1.current;
+            recCanvas.width = vEl.videoWidth || Math.max(1280, canvasRef.current.width);
+            recCanvas.height = vEl.videoHeight || Math.max(720, canvasRef.current.height);
+            recordCanvasRef.current = recCanvas;
+            const canvasStream = recCanvas.captureStream(30); // 30 FPS
             const videoTrack = canvasStream.getVideoTracks()[0];
 
             // 2. Capture Microphone Stream (Audio) - Voiceover
@@ -534,8 +556,8 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, c
     // --- IMPROVED ANGLE TOOL ---
     const addAngleTool = () => {
         if (!canvasRef.current) return;
-        const w = canvasRef.current.width;
-        const h = canvasRef.current.height;
+        const w = canvasRef.current.clientWidth || canvasRef.current.offsetWidth || 400;
+        const h = canvasRef.current.clientHeight || canvasRef.current.offsetHeight || 300;
         const cx = w / 2;
         const cy = h / 2;
 
@@ -560,35 +582,24 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, c
         }
         setTextModal({ isOpen: false, x: 0, y: 0, text: '' });
         setTool('none');
-        requestAnimationFrame(() => draw());
     };
 
-    // Canvas Rendering
-    const draw = () => {
+    // Transparent Retina DPR Annotation Overlay (never redraws video frames onto canvas during playback)
+    const draw = useCallback(() => {
         const canvas = canvasRef.current;
-        const video = videoRef1.current; // Assuming videoRef1 is the primary video
-        if (!canvas || !video) return;
+        if (!canvas) return;
 
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // CANVAS PROXY RENDERING
-        // Check if we are seeking. If yes, DO NOT clear the canvas.
-        // This keeps the "old" frame visible while the "new" one loads (preventing black screen).
-        if (isSeekingRef.current || video.seeking) {
-            // Do nothing (Freeze Frame)
-        } else {
-            // Safe to redraw
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const dpr = window.devicePixelRatio || 1;
+        const cssWidth = canvas.clientWidth || canvas.offsetWidth || 1;
+        const cssHeight = canvas.clientHeight || canvas.offsetHeight || 1;
 
-            try {
-                if (video.readyState >= 2) {
-                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                }
-            } catch (err) { }
-        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssWidth, cssHeight);
 
-        // Draw Drawings
+        // Draw Drawings in CSS pixel coordinate space at native Retina DPR
         [...drawings, currentDrawing].forEach(d => {
             if (!d) return;
             ctx.beginPath();
@@ -706,37 +717,80 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, c
                 });
             }
         });
-    };
+    }, [drawings, currentDrawing, tool]);
 
-
-    useEffect(() => {
+    // Dynamically size transparent overlay canvas to match rendered video box × window.devicePixelRatio
+    const syncCanvasResolution = useCallback(() => {
         const canvas = canvasRef.current;
-        if (canvas) {
-            canvas.width = canvas.offsetWidth;
-            canvas.height = canvas.offsetHeight;
-            draw();
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        const targetW = Math.round(rect.width * dpr);
+        const targetH = Math.round(rect.height * dpr);
+
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
         }
-    }, [drawings, currentDrawing, videoUrl]);
+        draw();
+    }, [draw]);
 
-    // Continuous Render Loop (Dynamic) - Essential for Playback/Recording
     useEffect(() => {
-        let animationFrameId: number;
+        syncCanvasResolution();
+    }, [syncCanvasResolution, videoUrl, compareUrl]);
 
-        const loop = () => {
-            draw();
-            if (isPlaying || isRecording) {
-                animationFrameId = requestAnimationFrame(loop);
+    useEffect(() => {
+        const stage = stageRef.current;
+        if (!stage) return;
+
+        const observer = new ResizeObserver(() => {
+            syncCanvasResolution();
+        });
+        observer.observe(stage);
+        window.addEventListener('resize', syncCanvasResolution);
+
+        return () => {
+            observer.disconnect();
+            window.removeEventListener('resize', syncCanvasResolution);
+        };
+    }, [syncCanvasResolution]);
+
+    // Composite video + transparent DPR overlay onto offscreen canvas ONLY while screen recording
+    useEffect(() => {
+        if (!isRecording) {
+            recordCanvasRef.current = null;
+            return;
+        }
+
+        let animationFrameId: number;
+        const compositeLoop = () => {
+            const recCanvas = recordCanvasRef.current;
+            const video = videoRef1.current;
+            const overlay = canvasRef.current;
+            if (recCanvas && video && overlay) {
+                const ctx = recCanvas.getContext('2d');
+                if (ctx) {
+                    ctx.clearRect(0, 0, recCanvas.width, recCanvas.height);
+                    try {
+                        if (video.readyState >= 2) {
+                            ctx.drawImage(video, 0, 0, recCanvas.width, recCanvas.height);
+                        }
+                        ctx.drawImage(overlay, 0, 0, recCanvas.width, recCanvas.height);
+                    } catch {
+                        // Ignore transient cross-origin/seek frame errors
+                    }
+                }
             }
+            animationFrameId = requestAnimationFrame(compositeLoop);
         };
 
-        if (isPlaying || isRecording) {
-            loop();
-        }
-
+        compositeLoop();
         return () => {
             if (animationFrameId) cancelAnimationFrame(animationFrameId);
         };
-    }, [isPlaying, isRecording, drawings, currentDrawing, tool]); // Re-bind loop if state changes to avoid stale closures
+    }, [isRecording]);
 
     return (
         <div ref={containerRef} className="flex flex-col gap-2 md:gap-4 bg-black rounded-3xl overflow-hidden relative group">
@@ -775,25 +829,64 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, c
                 </div>
             )}
 
-            {/* Main Player Area - Taller on Mobile */}
-            <div className="relative bg-black rounded-3xl overflow-hidden border border-neutral-800 aspect-[4/5] md:aspect-video group select-none">
-                <div className={`w-full h-full flex ${compareUrl ? 'grid grid-cols-2' : ''}`}>
-                    {/* Primary Video */}
-                    <div className="relative w-full h-full border-r border-neutral-800">
+            {/* Subtle non-blocking .MOV / HEVC playback quality hint */}
+            {(isLikelyMovOrHevc || videoDecodeWarning) && !codecHintDismissed && (
+                <div className="flex items-start justify-between gap-3 px-4 py-2.5 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-300">
+                    <div className="flex items-start gap-2.5">
+                        <Info className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                        <span>
+                            {videoDecodeWarning ? (
+                                <>
+                                    <strong className="text-white">Codec playback notice:</strong> This browser struggled to decode this clip cleanly (common with HEVC / <code className="text-white">.mov</code>). Converting or recording as <strong className="text-white">.mp4 (H.264, 1080p)</strong> gives the sharpest playback on desktop Chrome.
+                                </>
+                            ) : (
+                                <>
+                                    <strong className="text-white">Tip:</strong> Playing a <code className="text-white">.mov</code> / QuickTime clip. For the sharpest, smoothest decoding in desktop Chrome, <strong className="text-white">.mp4 (H.264, 1080p)</strong> is recommended.
+                                </>
+                            )}
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setCodecHintDismissed(true)}
+                        aria-label="Dismiss playback tip"
+                        className="text-neutral-500 hover:text-white transition-colors shrink-0"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+            )}
+
+            {/* Main Player Area - Native Full-Resolution Video + Transparent Retina DPR Canvas Overlay */}
+            <div
+                ref={stageRef}
+                className="relative bg-black rounded-3xl overflow-hidden border border-neutral-800 min-h-[260px] flex items-center justify-center group select-none"
+            >
+                <div className={`w-full ${compareUrl ? 'grid grid-cols-1 md:grid-cols-2' : 'flex items-center justify-center'}`}>
+                    {/* Primary Video - Native Full Resolution */}
+                    <div className={`relative w-full flex items-center justify-center ${compareUrl ? 'border-b md:border-b-0 md:border-r border-neutral-800' : ''}`}>
                         {videoUrl ? (
                             <video
                                 ref={videoRef1}
                                 src={videoUrl}
-                                crossOrigin="anonymous" // Enable CORS for canvas capture
+                                crossOrigin={videoUrl.startsWith('blob:') ? undefined : 'anonymous'}
                                 playsInline
-                                webkit-playsinline="true"
-                                className="w-full h-full object-contain opacity-0" // HIDDEN: Canvas is the display now
+                                preload="auto"
+                                className="w-full h-auto max-h-[75vh] object-contain block bg-black"
                                 onTimeUpdate={handleTimeUpdate}
-                                onLoadedMetadata={() => setDuration(videoRef1.current?.duration || 0)}
-                                onSeeked={() => { isSeekingRef.current = false; }} // Release Lock
+                                onLoadedMetadata={() => {
+                                    const v = videoRef1.current;
+                                    setDuration(v?.duration || 0);
+                                    if (v && v.videoWidth === 0) {
+                                        setVideoDecodeWarning(true);
+                                    }
+                                    requestAnimationFrame(() => syncCanvasResolution());
+                                }}
+                                onError={() => setVideoDecodeWarning(true)}
+                                onSeeked={() => { isSeekingRef.current = false; }}
                             />
                         ) : (
-                            <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                            <div className="w-full py-24 flex items-center justify-center text-neutral-700">
                                 <p>No Video Selected</p>
                             </div>
                         )}
@@ -801,20 +894,22 @@ export const VideoAnalysisPlayer: React.FC<AnalysisPlayerProps> = ({ videoUrl, c
 
                     {/* Compare Video */}
                     {compareUrl && (
-                        <div className="relative w-full h-full bg-neutral-900">
+                        <div className="relative w-full bg-neutral-950 flex items-center justify-center">
                             <video
                                 ref={videoRef2}
                                 src={compareUrl}
-                                className="w-full h-full object-contain"
+                                playsInline
+                                preload="auto"
+                                className="w-full h-auto max-h-[75vh] object-contain block bg-black"
                             />
                         </div>
                     )}
                 </div>
 
-                {/* Canvas Overlay with Touch Events */}
+                {/* Transparent Retina DPR Drawing Overlay */}
                 <canvas
                     ref={canvasRef}
-                    className={`absolute inset-0 z-50 w-full h-full touch-none ${tool !== 'none' ? 'cursor-crosshair' : 'cursor-default'}`}
+                    className={`absolute inset-0 z-30 w-full h-full touch-none bg-transparent ${tool !== 'none' ? 'cursor-crosshair' : 'cursor-default'}`}
                     onMouseDown={handleMouseDown}
                     onMouseMove={handleMouseMove}
                     onMouseUp={handleMouseUp}

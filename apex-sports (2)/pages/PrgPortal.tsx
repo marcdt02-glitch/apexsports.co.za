@@ -25,6 +25,11 @@ import {
   fetchSpatAssessmentsForAthlete,
   AthleteProfile,
   SpatAssessmentRecord,
+  PRIMARY_SPORT_OPTIONS,
+  PrimarySport,
+  isHockeyGoalkeeper,
+  getSportPositionPlaceholder,
+  getAssessmentPresetsForSport,
 } from '../lib/supabase';
 import { useData } from '../context/DataContext';
 import { ApexLogo } from '../components/ApexLogo';
@@ -40,7 +45,7 @@ import {
   isMinorAge,
 } from '../components/PopiaConsentFields';
 
-const DEFAULT_INVITE_CODE = 'PRG-HP26';
+const EXAMPLE_ACCESS_CODE = 'PRG-HP26';
 
 const GoogleMark: React.FC = () => (
   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -92,8 +97,9 @@ const PrgPortal: React.FC = () => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [age, setAge] = useState('');
+  const [primarySport, setPrimarySport] = useState<PrimarySport>('Field Hockey');
   const [position, setPosition] = useState('');
-  const [inviteCode, setInviteCode] = useState(DEFAULT_INVITE_CODE);
+  const [inviteCode, setInviteCode] = useState('');
   const [popiaConsent, setPopiaConsent] = useState(false);
   const [videoAnalysisConsent, setVideoAnalysisConsent] = useState(false);
   const [guardianName, setGuardianName] = useState('');
@@ -336,18 +342,13 @@ const PrgPortal: React.FC = () => {
     const normalizedCode = inviteCode.trim().toUpperCase();
     const isMinor = Number.isFinite(parsedAge) && parsedAge > 0 && parsedAge < 18;
 
-    if (!cleanFirst || !cleanLast || !cleanPosition || !age) {
+    if (!cleanFirst || !cleanLast || !age || !primarySport) {
       setOnboardingError('Please complete all required fields.');
       return;
     }
 
     if (!Number.isFinite(parsedAge) || parsedAge < 8 || parsedAge > 80) {
       setOnboardingError('Please enter a valid age.');
-      return;
-    }
-
-    if (!normalizedCode) {
-      setOnboardingError('Please enter your camp invite code.');
       return;
     }
 
@@ -373,52 +374,116 @@ const PrgPortal: React.FC = () => {
 
     setOnboardingBusy(true);
     try {
-      // Validate invite code against public.cohorts (must match active cohort, default PRG-HP26)
-      const { data: cohort, error: cohortError } = await supabase
-        .from('cohorts')
-        .select('code, is_active')
-        .eq('code', normalizedCode)
-        .eq('is_active', true)
-        .maybeSingle();
+      let validatedAccessCode: string | null = null;
+      let resolvedCohortCode: string | null = null;
+      let resolvedTier = 'standard';
 
-      if (cohortError) {
-        throw new Error(cohortError.message || 'Unable to verify invite code.');
+      if (normalizedCode) {
+        // Prefer public.access_codes; fall back to public.cohorts if the new lookup table is not yet migrated
+        const { data: accessCodeRow, error: accessCodeError } = await supabase
+          .from('access_codes')
+          .select('code, cohort_code, access_tier, is_active')
+          .eq('code', normalizedCode)
+          .eq('is_active', true)
+          .maybeSingle();
+
+        const missingAccessCodesTable =
+          accessCodeError &&
+          (accessCodeError.code === '42P01' ||
+            accessCodeError.code === 'PGRST205' ||
+            /access_codes/i.test(accessCodeError.message || ''));
+
+        if (accessCodeRow) {
+          validatedAccessCode = accessCodeRow.code;
+          resolvedCohortCode = accessCodeRow.cohort_code || accessCodeRow.code;
+          resolvedTier = accessCodeRow.access_tier || 'pilot';
+        } else if (!accessCodeError || missingAccessCodesTable) {
+          const { data: cohort, error: cohortError } = await supabase
+            .from('cohorts')
+            .select('code, is_active')
+            .eq('code', normalizedCode)
+            .eq('is_active', true)
+            .maybeSingle();
+
+          if (cohortError) {
+            throw new Error(cohortError.message || 'Unable to verify access code.');
+          }
+
+          if (!cohort) {
+            setOnboardingError(
+              `Invalid or inactive access code "${normalizedCode}". Check your club/camp code or leave it blank for standard Lab access.`
+            );
+            setOnboardingBusy(false);
+            return;
+          }
+
+          validatedAccessCode = cohort.code;
+          resolvedCohortCode = cohort.code;
+          resolvedTier = 'pilot';
+        } else {
+          throw new Error(accessCodeError.message || 'Unable to verify access code.');
+        }
       }
 
-      if (!cohort) {
-        setOnboardingError(
-          `Invalid or inactive invite code "${normalizedCode}". Please check your PRG HP Camp code.`
-        );
-        setOnboardingBusy(false);
-        return;
-      }
+      const basePayload = {
+        id: session.user.id,
+        email: session.user.email ?? '',
+        first_name: cleanFirst,
+        last_name: cleanLast,
+        age: parsedAge,
+        position: cleanPosition || null,
+        cohort_code: resolvedCohortCode,
+        access_tier: resolvedTier,
+        popia_consent: true,
+        popia_consent_at: new Date().toISOString(),
+        video_analysis_consent: videoAnalysisConsent,
+        guardian_consent: isMinor ? guardianConsent : false,
+        guardian_name: isMinor ? guardianName.trim() : null,
+        parent_email: isMinor ? parentEmail.trim() : null,
+      };
 
-      const { data: createdProfile, error: insertError } = await supabase
+      const extendedPayload = {
+        ...basePayload,
+        primary_sport: primarySport,
+        position_role: cleanPosition || null,
+        access_code: validatedAccessCode,
+      };
+
+      let { data: createdProfile, error: insertError } = await supabase
         .from('profiles')
-        .insert({
-          id: session.user.id,
-          email: session.user.email ?? '',
-          first_name: cleanFirst,
-          last_name: cleanLast,
-          age: parsedAge,
-          position: cleanPosition,
-          cohort_code: cohort.code,
-          access_tier: 'pilot',
-          popia_consent: true,
-          popia_consent_at: new Date().toISOString(),
-          video_analysis_consent: videoAnalysisConsent,
-          guardian_consent: isMinor ? guardianConsent : false,
-          guardian_name: isMinor ? guardianName.trim() : null,
-          parent_email: isMinor ? parentEmail.trim() : null,
-        })
+        .insert(extendedPayload)
         .select()
         .single();
+
+      // Resilient fallback if the new multi-sport columns haven't been migrated in Supabase yet
+      const missingNewProfileColumns =
+        insertError &&
+        (insertError.code === '42703' ||
+          insertError.code === 'PGRST204' ||
+          /primary_sport|position_role|access_code/i.test(insertError.message || ''));
+
+      if (missingNewProfileColumns) {
+        const retry = await supabase
+          .from('profiles')
+          .insert(basePayload)
+          .select()
+          .single();
+        createdProfile = retry.data;
+        insertError = retry.error;
+      }
 
       if (insertError) {
         throw insertError;
       }
 
-      setProfile(createdProfile as AthleteProfile);
+      const hydratedProfile: AthleteProfile = {
+        ...(createdProfile as AthleteProfile),
+        primary_sport: (createdProfile as AthleteProfile)?.primary_sport ?? primarySport,
+        position_role: (createdProfile as AthleteProfile)?.position_role ?? (cleanPosition || null),
+        access_code: (createdProfile as AthleteProfile)?.access_code ?? validatedAccessCode,
+      };
+
+      setProfile(hydratedProfile);
       setActiveTab('spat');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
@@ -785,7 +850,7 @@ const PrgPortal: React.FC = () => {
                 Complete Your Profile
               </h1>
               <p className="text-sm text-slate-300 mt-1">
-                Enter your details to join the camp cohort and begin your SPAT assessment.
+                Set up your sport profile and optional club or camp code to enter the portal.
               </p>
             </div>
 
@@ -857,21 +922,52 @@ const PrgPortal: React.FC = () => {
                 </div>
                 <div className="sm:col-span-2">
                   <label
-                    htmlFor="prg-position"
+                    htmlFor="prg-primary-sport"
                     className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                   >
-                    Position
+                    Primary Sport
                   </label>
-                  <input
-                    id="prg-position"
-                    type="text"
+                  <select
+                    id="prg-primary-sport"
                     required
-                    value={position}
-                    onChange={(e) => setPosition(e.target.value)}
-                    placeholder="e.g. Fly-half, Striker, Goalkeeper"
-                    className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
-                  />
+                    value={primarySport}
+                    onChange={(e) => setPrimarySport(e.target.value as PrimarySport)}
+                    className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white outline-none focus:border-[#ceb888] transition-colors"
+                  >
+                    {PRIMARY_SPORT_OPTIONS.map((sportOption) => (
+                      <option
+                        key={sportOption}
+                        value={sportOption}
+                        className="bg-[#0e1935] text-white"
+                      >
+                        {sportOption}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="prg-position"
+                  className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
+                >
+                  Position / Specialty{' '}
+                  <span className="text-slate-400 normal-case tracking-normal">(Optional)</span>
+                </label>
+                <input
+                  id="prg-position"
+                  type="text"
+                  value={position}
+                  onChange={(e) => setPosition(e.target.value)}
+                  placeholder={getSportPositionPlaceholder(primarySport)}
+                  className="w-full bg-[#0e1935] border border-[#ceb888]/25 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-slate-400/60 outline-none focus:border-[#ceb888] transition-colors"
+                />
+                {primarySport === 'Field Hockey' && (
+                  <p className="text-[11px] text-slate-400 mt-1.5">
+                    Field Hockey Goalkeepers: enter <span className="text-slate-200 font-semibold">Goalkeeper</span> to unlock GK-specific Video Lab presets and Apex Membership eligibility.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -879,20 +975,23 @@ const PrgPortal: React.FC = () => {
                   htmlFor="prg-invite-code"
                   className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                 >
-                  Invite Code
+                  Access / Club Code{' '}
+                  <span className="text-slate-400 normal-case tracking-normal">(Optional)</span>
                 </label>
                 <div className="relative flex items-center bg-[#0e1935] border border-[#ceb888]/25 rounded-xl focus-within:border-[#ceb888] transition-colors">
                   <ShieldCheck className="w-4 h-4 text-[#ceb888] ml-3.5 shrink-0" />
                   <input
                     id="prg-invite-code"
                     type="text"
-                    required
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                    placeholder={DEFAULT_INVITE_CODE}
+                    placeholder={`e.g. ${EXAMPLE_ACCESS_CODE} (optional)`}
                     className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-slate-400/60 outline-none"
                   />
                 </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Joining the PRG HP Camp cohort? Enter <span className="font-mono text-[#ceb888]">{EXAMPLE_ACCESS_CODE}</span>. Otherwise leave blank for standard Lab access.
+                </p>
               </div>
 
               {/* POPIA & Minor Consent Gate */}
@@ -1132,6 +1231,42 @@ const PrgPortal: React.FC = () => {
     [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
     profile.email ||
     'Athlete';
+  const resolvedCode = (profile.access_code || profile.cohort_code || '').trim();
+  const isPrgCohort = /^PRG/i.test(resolvedCode);
+  const resolvedSport = profile.primary_sport || (isPrgCohort ? 'Field Hockey' : 'General Performance');
+  const resolvedRole = profile.position_role || profile.position || '';
+  const gkEligible = isHockeyGoalkeeper(profile);
+  const sportAssessments = getAssessmentPresetsForSport(resolvedSport).filter(
+    (preset) => preset !== 'Other'
+  );
+
+  // Sport-filtered programs/packages (only displayed to non-PRG athletes; PRG HP Camp stays 100% free of pricing/sales copy)
+  const eligiblePackages = !isPrgCohort
+    ? [
+        ...(gkEligible
+          ? [
+              {
+                name: 'Apex Membership (Hockey GK)',
+                detail: 'Quarterly testing, BridgeAthletic S&C, mentorship, SPAT & Video Lab',
+                to: '/services',
+                badge: 'GK Eligible',
+              },
+            ]
+          : []),
+        {
+          name: 'Apex Lab Package',
+          detail: `Video Lab + Mental + SPAT tailored for ${resolvedSport}`,
+          to: '/services',
+          badge: resolvedSport,
+        },
+        {
+          name: 'Performance Testing & 12-Week S&C',
+          detail: `Force-plate diagnostics & BridgeAthletic programming for ${resolvedSport}`,
+          to: '/services',
+          badge: 'All Sports',
+        },
+      ]
+    : [];
 
   return (
     <div className={`min-h-screen ${prgPageBg} flex flex-col relative`}>
@@ -1141,19 +1276,25 @@ const PrgPortal: React.FC = () => {
           <div className="flex items-center gap-3 min-w-0">
             {renderBrandMark('w-9 h-9 shrink-0')}
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm sm:text-base font-black tracking-tight text-white truncate">
-                  PRG HP Camp Portal
+                  {isPrgCohort ? 'PRG HP Camp Portal' : 'Apex Athlete Portal'}
                 </h1>
-                {profile.cohort_code && (
+                {resolvedCode && (
                   <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#800000]/80 border border-[#ceb888]/40 text-[10px] font-mono uppercase tracking-wider text-[#ceb888]">
-                    {profile.cohort_code}
+                    {resolvedCode}
+                  </span>
+                )}
+                {profile.primary_sport && (
+                  <span className="hidden md:inline-block px-2 py-0.5 rounded bg-[#0e1935] border border-[#ceb888]/25 text-[10px] font-mono uppercase tracking-wider text-slate-200">
+                    {profile.primary_sport}
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-300 truncate">
                 {fullName}
-                {profile.position ? ` · ${profile.position}` : ''}
+                {profile.primary_sport ? ` · ${profile.primary_sport}` : ''}
+                {resolvedRole ? ` · ${resolvedRole}` : ''}
               </p>
             </div>
           </div>
@@ -1231,7 +1372,66 @@ const PrgPortal: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+        {/* Sport-Filtered Assessment & Eligibility Strip */}
+        <section className="rounded-2xl bg-[#162447]/70 border border-[#ceb888]/20 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-mono uppercase tracking-widest text-[#ceb888]">
+                {resolvedSport} Pathway{resolvedRole ? ` · ${resolvedRole}` : ''}
+              </p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Recommended assessments for your sport profile (Video Lab defaults pre-selected).
+              </p>
+            </div>
+            {gkEligible && (
+              <span className="px-2.5 py-1 rounded-full bg-[#800000]/80 border border-[#ceb888]/45 text-[10px] font-mono uppercase tracking-wider text-[#ceb888]">
+                Hockey GK Pathway
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('spat')}
+              className="px-3 py-1.5 rounded-lg bg-[#0e1935] border border-[#ceb888]/30 text-[11px] font-semibold text-white hover:border-[#ceb888] transition-colors"
+            >
+              SPAT Mental Profile
+            </button>
+            {sportAssessments.slice(0, 4).map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setActiveTab('videolab')}
+                className="px-3 py-1.5 rounded-lg bg-[#0e1935] border border-[#ceb888]/20 text-[11px] font-medium text-slate-200 hover:text-white hover:border-[#ceb888]/60 transition-colors"
+              >
+                Video Lab: {preset}
+              </button>
+            ))}
+          </div>
+
+          {eligiblePackages.length > 0 && (
+            <div className="pt-3 border-t border-[#ceb888]/15 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {eligiblePackages.map((pkg) => (
+                <Link
+                  key={pkg.name}
+                  to={pkg.to}
+                  className="p-3 rounded-xl bg-[#0e1935]/90 border border-[#ceb888]/20 hover:border-[#ceb888]/60 transition-colors flex flex-col justify-between gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">{pkg.name}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#162447] text-[9px] font-mono uppercase text-[#ceb888] shrink-0">
+                      {pkg.badge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">{pkg.detail}</p>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
         {activeTab === 'spat' ? (
           <SpatQuestionnaire
             athleteName={fullName}
@@ -1248,6 +1448,8 @@ const PrgPortal: React.FC = () => {
           <PrivateVideoLab
             athleteId={session.user.id}
             prgTheme
+            defaultSport={profile.primary_sport}
+            defaultPositionRole={profile.position_role || profile.position}
             initialVideoConsent={profile.video_analysis_consent}
             onConsentUpdated={(consented) =>
               setProfile((prev) =>

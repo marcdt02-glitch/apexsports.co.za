@@ -7,7 +7,16 @@ const buildPrgAthleteFromProfile = (profile: AthleteProfile): AthleteData => {
     const fullName =
         [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
         profile.email ||
-        'PRG Athlete';
+        'Athlete';
+
+    const activeCode = (profile.access_code || profile.cohort_code || '').trim();
+    const isPrgCohort = /^PRG/i.test(activeCode);
+    const resolvedRole = profile.position_role || profile.position || '';
+    const noteParts = [
+        profile.primary_sport ? `Sport: ${profile.primary_sport}` : '',
+        resolvedRole ? `Position: ${resolvedRole}` : '',
+        activeCode ? `Code: ${activeCode}` : '',
+    ].filter(Boolean);
 
     return {
         id: profile.id,
@@ -15,12 +24,12 @@ const buildPrgAthleteFromProfile = (profile: AthleteProfile): AthleteData => {
         email: profile.email || '',
         date: profile.created_at || new Date().toISOString(),
         parentConsent: 'Yes',
-        package: profile.cohort_code || 'PRG HP Camp',
-        productTier: 'PRG',
+        package: activeCode || (profile.primary_sport ? `Apex Lab · ${profile.primary_sport}` : 'Apex Lab'),
+        productTier: isPrgCohort ? 'PRG' : 'Standard',
         accountActive: 'YES',
         paymentStatus: 'Active',
         waiverStatus: 'Signed',
-        membershipType: 'PRG',
+        membershipType: isPrgCohort ? 'PRG' : 'Standard',
         readinessScore: 0,
         groinTimeToMax: 0,
         movementQualityScore: 0,
@@ -67,7 +76,7 @@ const buildPrgAthleteFromProfile = (profile: AthleteProfile): AthleteData => {
             showStrengthDials: false,
             showWellnessHistory: false,
         },
-        clinicalNotes: profile.position ? `Position: ${profile.position}` : undefined,
+        clinicalNotes: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
     };
 };
 

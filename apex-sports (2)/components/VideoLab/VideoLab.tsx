@@ -106,12 +106,17 @@ export const VideoLab: React.FC = () => {
     };
 
     const handleOpenPrivateVideoInAnalyzer = (video: VideoAnalysisRecord, signedUrl: string) => {
+        const lowerPath = (video.storage_path || '').toLowerCase();
+        const isMov = lowerPath.endsWith('.mov');
+        const isWebm = lowerPath.endsWith('.webm');
+        const mimeType = isMov ? 'video/quicktime' : isWebm ? 'video/webm' : 'video/mp4';
+        const ext = isMov ? '.mov' : isWebm ? '.webm' : '.mp4';
         const playableFile: DriveFile = {
             id: video.id,
-            name: `${video.title} (${video.sport} · ${video.assessment_type})`,
+            name: `${video.title} (${video.sport} · ${video.assessment_type})${ext}`,
             url: signedUrl,
             embedUrl: signedUrl,
-            mimeType: 'video/mp4',
+            mimeType,
         };
         setCurrentVideo(playableFile);
         setLabTab('analyzer');
@@ -391,6 +396,8 @@ export const VideoLab: React.FC = () => {
                     {/* Player */}
                     <VideoAnalysisPlayer
                         videoUrl={currentVideo.url || currentVideo.embedUrl}
+                        videoName={currentVideo.name}
+                        videoMimeType={currentVideo.mimeType}
                         compareUrl={compareVideo?.url || compareVideo?.embedUrl}
                         onSave={handleSaveAnalysis}
                     />

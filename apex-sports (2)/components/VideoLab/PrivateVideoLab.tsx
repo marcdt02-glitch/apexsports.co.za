@@ -23,6 +23,8 @@ import {
   supabaseAnonKey,
   VideoAnalysisRecord,
   AthleteProfile,
+  getAssessmentPresetsForSport,
+  getDefaultAssessmentForSport,
 } from '../../lib/supabase';
 import {
   PopiaConsentFields,
@@ -45,24 +47,17 @@ const SPORT_OPTIONS = [
   'Field Hockey',
   'Golf',
   'Padel',
+  'Rugby',
+  'General Performance',
   'Cricket',
-  'Other',
-] as const;
-
-const ASSESSMENT_TYPE_PRESETS = [
-  'Drag Flick',
-  'Sprint Mechanics',
-  'Overhead Serve',
-  'Rotational Screen',
-  'Penalty Corner',
-  'Goalkeeping Dive',
-  'Bowling Action',
   'Other',
 ] as const;
 
 interface PrivateVideoLabProps {
   athleteId?: string;
   prgTheme?: boolean;
+  defaultSport?: string | null;
+  defaultPositionRole?: string | null;
   initialVideoConsent?: boolean | null;
   onConsentUpdated?: (consented: boolean) => void;
   onOpenInAnalyzer?: (video: VideoAnalysisRecord, signedUrl: string) => void;
@@ -100,9 +95,18 @@ const formatDate = (iso?: string): string => {
   }
 };
 
+const resolveInitialSport = (candidate?: string | null): string => {
+  if (candidate && (SPORT_OPTIONS as readonly string[]).includes(candidate)) {
+    return candidate;
+  }
+  return SPORT_OPTIONS[0];
+};
+
 const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
   athleteId,
   prgTheme = true,
+  defaultSport,
+  defaultPositionRole,
   initialVideoConsent,
   onConsentUpdated,
   onOpenInAnalyzer,
@@ -112,6 +116,9 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
   const [consentState, setConsentState] = useState<PopiaConsentState>(INITIAL_POPIA_CONSENT);
   const [savingConsent, setSavingConsent] = useState<boolean>(false);
   const [consentLoading, setConsentLoading] = useState<boolean>(true);
+  const [profileSport, setProfileSport] = useState<string | null>(defaultSport || null);
+  const [profileRole, setProfileRole] = useState<string | null>(defaultPositionRole || null);
+  const sportManuallyChangedRef = useRef<boolean>(false);
 
   // Videos & Signed URLs
   const [videos, setVideos] = useState<VideoAnalysisRecord[]>([]);
@@ -119,12 +126,17 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
   const [loadingList, setLoadingList] = useState<boolean>(true);
   const [listError, setListError] = useState<string | null>(null);
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  const [playbackDecodeIssue, setPlaybackDecodeIssue] = useState<boolean>(false);
+  const [dismissedPlaybackHint, setDismissedPlaybackHint] = useState<boolean>(false);
 
   // Upload Form State
+  const initialSportValue = resolveInitialSport(defaultSport);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
-  const [sport, setSport] = useState<string>(SPORT_OPTIONS[0]);
-  const [assessmentPreset, setAssessmentPreset] = useState<string>(ASSESSMENT_TYPE_PRESETS[0]);
+  const [sport, setSport] = useState<string>(initialSportValue);
+  const [assessmentPreset, setAssessmentPreset] = useState<string>(
+    getDefaultAssessmentForSport(initialSportValue, defaultPositionRole)
+  );
   const [customAssessment, setCustomAssessment] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
@@ -168,7 +180,7 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
           setConsentLoading(true);
           const { data } = await supabase
             .from('profiles')
-            .select('age, popia_consent, video_analysis_consent, guardian_consent, guardian_name, parent_email')
+            .select('*')
             .eq('id', uid)
             .maybeSingle();
           if (active) {
@@ -187,6 +199,15 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
               parentEmail: prof?.parent_email || '',
               guardianConsent: Boolean(prof?.guardian_consent),
             });
+            const resolvedSportFromProfile = defaultSport || prof?.primary_sport || null;
+            const resolvedRoleFromProfile = defaultPositionRole || prof?.position_role || prof?.position || null;
+            setProfileSport(resolvedSportFromProfile);
+            setProfileRole(resolvedRoleFromProfile);
+            if (!sportManuallyChangedRef.current && resolvedSportFromProfile) {
+              const matchedSport = resolveInitialSport(resolvedSportFromProfile);
+              setSport(matchedSport);
+              setAssessmentPreset(getDefaultAssessmentForSport(matchedSport, resolvedRoleFromProfile));
+            }
             setConsentLoading(false);
           }
         } else {
@@ -202,7 +223,23 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
     return () => {
       active = false;
     };
-  }, [athleteId, initialVideoConsent]);
+  }, [athleteId, initialVideoConsent, defaultSport, defaultPositionRole]);
+
+  // Keep sport & default assessment synced if parent passes updated defaultSport
+  useEffect(() => {
+    if (!defaultSport || sportManuallyChangedRef.current) return;
+    const matched = resolveInitialSport(defaultSport);
+    setProfileSport(defaultSport);
+    setProfileRole(defaultPositionRole || null);
+    setSport(matched);
+    setAssessmentPreset(getDefaultAssessmentForSport(matched, defaultPositionRole));
+  }, [defaultSport, defaultPositionRole]);
+
+  // Reset per-video decode hint when switching active clip
+  useEffect(() => {
+    setPlaybackDecodeIssue(false);
+    setDismissedPlaybackHint(false);
+  }, [activeVideoId]);
 
   const generateSignedUrlsForVideos = useCallback(async (records: VideoAnalysisRecord[]) => {
     const entries = await Promise.all(
@@ -556,6 +593,9 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
 
   const activeVideo = videos.find((v) => v.id === activeVideoId) || videos[0] || null;
   const activeSignedUrl = activeVideo ? signedUrls[activeVideo.id] : undefined;
+  const availableAssessmentPresets = getAssessmentPresetsForSport(sport);
+  const isActiveClipMov = Boolean(activeVideo?.storage_path?.toLowerCase().endsWith('.mov'));
+  const showActiveCodecHint = !dismissedPlaybackHint && (isActiveClipMov || playbackDecodeIssue);
 
   const cardSurface = prgTheme
     ? 'bg-[#162447]/85 border-[#ceb888]/25'
@@ -787,12 +827,25 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
                 className={`block text-[11px] font-mono uppercase tracking-widest mb-1.5 ${labelAccent}`}
               >
                 Sport
+                {profileSport && sport === profileSport && (
+                  <span className="ml-1.5 text-[9px] text-slate-400 normal-case tracking-normal">
+                    (Default)
+                  </span>
+                )}
               </label>
               <select
                 id="video-sport"
                 disabled={uploading}
                 value={sport}
-                onChange={(e) => setSport(e.target.value)}
+                onChange={(e) => {
+                  const nextSport = e.target.value;
+                  sportManuallyChangedRef.current = true;
+                  setSport(nextSport);
+                  const nextPresets = getAssessmentPresetsForSport(nextSport);
+                  if (!nextPresets.includes(assessmentPreset)) {
+                    setAssessmentPreset(getDefaultAssessmentForSport(nextSport, profileRole));
+                  }
+                }}
                 className={`w-full border rounded-xl px-3.5 py-2.5 text-sm text-white outline-none transition-colors ${inputSurface}`}
               >
                 {SPORT_OPTIONS.map((option) => (
@@ -817,7 +870,7 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
                 onChange={(e) => setAssessmentPreset(e.target.value)}
                 className={`w-full border rounded-xl px-3.5 py-2.5 text-sm text-white outline-none transition-colors ${inputSurface}`}
               >
-                {ASSESSMENT_TYPE_PRESETS.map((preset) => (
+                {availableAssessmentPresets.map((preset) => (
                   <option key={preset} value={preset} className="bg-[#0e1935] text-white">
                     {preset}
                   </option>
@@ -942,15 +995,21 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
             {/* Active Video Player */}
             {activeVideo && (
               <div className={`lg:col-span-7 ${cardSurface} border rounded-2xl p-4 sm:p-5 space-y-4`}>
-                <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[#ceb888]/20 flex items-center justify-center">
+                <div className="w-full rounded-xl overflow-hidden bg-black border border-[#ceb888]/20 flex items-center justify-center">
                   {activeSignedUrl ? (
                     <video
                       key={activeSignedUrl}
                       src={activeSignedUrl}
                       controls
                       playsInline
-                      preload="metadata"
-                      className="w-full h-full object-contain bg-black"
+                      preload="auto"
+                      onLoadedMetadata={(e) => {
+                        if (e.currentTarget.videoWidth === 0) {
+                          setPlaybackDecodeIssue(true);
+                        }
+                      }}
+                      onError={() => setPlaybackDecodeIssue(true)}
+                      className="w-full h-auto max-h-[65vh] object-contain bg-black"
                     />
                   ) : (
                     <div className="text-center p-6 space-y-2">
@@ -961,6 +1020,25 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
                     </div>
                   )}
                 </div>
+
+                {showActiveCodecHint && (
+                  <div className="px-3.5 py-2 rounded-xl bg-black/50 border border-white/15 flex items-start justify-between gap-3 text-[11px] text-slate-300 leading-relaxed">
+                    <span>
+                      {playbackDecodeIssue
+                        ? 'This browser had trouble decoding this clip’s codec. Re-export or record as '
+                        : 'Heads up: .mov / HEVC clips can decode softly in desktop Chrome. For sharpest playback, upload '}
+                      <strong className="text-white">.mp4 (H.264, 1080p)</strong>.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedPlaybackHint(true)}
+                      className="text-slate-400 hover:text-white shrink-0"
+                      aria-label="Dismiss playback codec tip"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">

@@ -76,6 +76,72 @@ export const supabase = createClient(
   }
 );
 
+export const PRIMARY_SPORT_OPTIONS = [
+  'Field Hockey',
+  'Golf',
+  'Padel',
+  'Rugby',
+  'General Performance',
+] as const;
+
+export type PrimarySport = (typeof PRIMARY_SPORT_OPTIONS)[number];
+
+export const SPORT_ASSESSMENT_PRESETS: Record<string, readonly string[]> = {
+  'Field Hockey': [
+    'Drag Flick',
+    'Goalkeeping Dive',
+    'Penalty Corner',
+    'Sprint Mechanics',
+    'Rotational Screen',
+    'Other',
+  ],
+  Golf: [
+    'Rotational Screen',
+    'Driver Swing',
+    'Iron Ball-Striking',
+    'Short Game',
+    'Sprint Mechanics',
+    'Other',
+  ],
+  Padel: [
+    'Overhead Serve',
+    'Bandeja / Vibora',
+    'Smash Mechanics',
+    'Split-Step Agility',
+    'Rotational Screen',
+    'Other',
+  ],
+  Rugby: [
+    'Sprint Mechanics',
+    'Place Kicking',
+    'Pass Mechanics',
+    'Contact / Tackle Mechanics',
+    'Rotational Screen',
+    'Other',
+  ],
+  'General Performance': [
+    'Sprint Mechanics',
+    'Rotational Screen',
+    'Jump / Landing Screen',
+    'Squat / Hinge Mechanics',
+    'Other',
+  ],
+  Cricket: [
+    'Bowling Action',
+    'Batting Trigger',
+    'Sprint Mechanics',
+    'Rotational Screen',
+    'Other',
+  ],
+  Other: [
+    'Sprint Mechanics',
+    'Rotational Screen',
+    'Drag Flick',
+    'Overhead Serve',
+    'Other',
+  ],
+};
+
 export interface AthleteProfile {
   id: string;
   email: string;
@@ -83,6 +149,9 @@ export interface AthleteProfile {
   last_name: string | null;
   age: number | null;
   position: string | null;
+  primary_sport?: string | null;
+  position_role?: string | null;
+  access_code?: string | null;
   cohort_code: string | null;
   access_tier: string | null;
   popia_consent?: boolean | null;
@@ -93,6 +162,56 @@ export interface AthleteProfile {
   parent_email?: string | null;
   created_at?: string;
 }
+
+export const isHockeyGoalkeeper = (
+  profile?: Partial<Pick<AthleteProfile, 'primary_sport' | 'position_role' | 'position'>> | null
+): boolean => {
+  if (!profile) return false;
+  const sport = (profile.primary_sport || '').trim().toLowerCase();
+  const role = (profile.position_role || profile.position || '').trim();
+  if (!role) return false;
+  const isGkRole = /goal\s*keeper|\bgk\b|\bkeeper\b/i.test(role);
+  if (!isGkRole) return false;
+  return sport === '' || sport === 'field hockey' || sport === 'hockey';
+};
+
+export const getSportPositionPlaceholder = (sport?: string | null): string => {
+  switch (sport) {
+    case 'Field Hockey':
+      return 'e.g. Goalkeeper, Striker, Midfielder';
+    case 'Golf':
+      return 'e.g. Low Handicap, Junior Tour, Long Drive';
+    case 'Padel':
+      return 'e.g. Left-Side (Revés), Right-Side (Drive)';
+    case 'Rugby':
+      return 'e.g. Fly-half, Loose Forward, Wing';
+    case 'General Performance':
+      return 'e.g. Sprinter, Multi-Sport, Youth Athlete';
+    default:
+      return 'e.g. Goalkeeper, Fly-half, Left-Side';
+  }
+};
+
+export const getAssessmentPresetsForSport = (sport?: string | null): readonly string[] => {
+  if (sport && SPORT_ASSESSMENT_PRESETS[sport]) {
+    return SPORT_ASSESSMENT_PRESETS[sport];
+  }
+  return SPORT_ASSESSMENT_PRESETS['General Performance'];
+};
+
+export const getDefaultAssessmentForSport = (
+  sport?: string | null,
+  positionRole?: string | null
+): string => {
+  if (
+    sport === 'Field Hockey' &&
+    positionRole &&
+    /goal\s*keeper|\bgk\b|\bkeeper\b/i.test(positionRole)
+  ) {
+    return 'Goalkeeping Dive';
+  }
+  return getAssessmentPresetsForSport(sport)[0] || 'Sprint Mechanics';
+};
 
 export interface VideoAnalysisRecord {
   id: string;
