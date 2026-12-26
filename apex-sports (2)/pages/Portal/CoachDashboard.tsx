@@ -237,8 +237,8 @@ const CoachDashboard: React.FC = () => {
   const [coachProfile, setCoachProfile] = useState<AthleteProfile | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isAuthorizedCoach, setIsAuthorizedCoach] = useState(false);
-  const [activeTeamId, setActiveTeamId] = useState<string>('ALL');
-  const [activeTeamName, setActiveTeamName] = useState<string>('All Teams');
+  const [activeTeamId, setActiveTeamId] = useState<string>('');
+  const [activeTeamName, setActiveTeamName] = useState<string>('Select Team');
 
   // Coach Profile / Settings ("Add Squad Code") State
   const [showCoachSettings, setShowCoachSettings] = useState(false);
@@ -250,7 +250,6 @@ const CoachDashboard: React.FC = () => {
   // Team & Telemetry Data
   const [allTeams, setAllTeams] = useState<TeamRecord[]>([]);
   const [coachedTeams, setCoachedTeams] = useState<MyTeamSummary[]>([]);
-  const [memberships, setMemberships] = useState<TeamMembershipRow[]>([]);
   const [profiles, setProfiles] = useState<AthleteProfile[]>([]);
   const [wellnessLogs, setWellnessLogs] = useState<WellnessLogRecord[]>([]);
   const [sessionLogs, setSessionLogs] = useState<SessionLogRecord[]>([]);
@@ -302,12 +301,12 @@ const CoachDashboard: React.FC = () => {
         const sinceDate = getLocalIsoDate(42);
         const errs: string[] = [];
 
-        // Super Admin: also fetch full public.teams list for "Teams & Codes" & team switcher
+        // Super Admin: refresh public.teams list for "Teams & Codes" & team switcher
         if (superAdminFlag) {
           const { data: teamsData, error: teamsErr } = await supabase
             .from('teams')
             .select('*')
-            .order('created_at', { ascending: false });
+            .order('created_at', { ascending: true });
           if (teamsErr) {
             errs.push(formatSupabaseError('teams.select', teamsErr));
           } else {
@@ -315,21 +314,23 @@ const CoachDashboard: React.FC = () => {
           }
         }
 
-        // Fetch memberships scoped to activeTeamId (or all teams if super admin viewing ALL)
-        let membershipQuery = supabase
-          .from('team_memberships')
-          .select('team_id, user_id, role');
-
-        if (scopeTeamId !== 'ALL') {
-          membershipQuery = membershipQuery.eq('team_id', scopeTeamId);
+        // Never query or blend cross-team data; require a single selected team ID
+        if (!scopeTeamId) {
+          setProfiles([]);
+          setWellnessLogs([]);
+          setSessionLogs([]);
+          if (errs.length > 0) setFetchError(errs.join(' | '));
+          return;
         }
 
-        const { data: membershipRows, error: membershipErr } = await membershipQuery;
+        // Fetch memberships strictly scoped to the selected team
+        const { data: membershipRows, error: membershipErr } = await supabase
+          .from('team_memberships')
+          .select('team_id, user_id, role')
+          .eq('team_id', scopeTeamId);
+
         if (membershipErr) {
           errs.push(formatSupabaseError('team_memberships.select', membershipErr));
-          setMemberships([]);
-        } else {
-          setMemberships((membershipRows as TeamMembershipRow[]) || []);
         }
 
         const athleteIdsForTeam = Array.from(
@@ -340,8 +341,8 @@ const CoachDashboard: React.FC = () => {
           )
         );
 
-        // If scoped to a specific team and it has 0 athletes yet, avoid unnecessary broad queries
-        if (scopeTeamId !== 'ALL' && athleteIdsForTeam.length === 0) {
+        // If the selected team has 0 athletes yet, clear state cleanly
+        if (athleteIdsForTeam.length === 0) {
           setProfiles([]);
           setWellnessLogs([]);
           setSessionLogs([]);
@@ -349,31 +350,24 @@ const CoachDashboard: React.FC = () => {
           return;
         }
 
-        let profilesQuery = supabase
-          .from('profiles')
-          .select('*')
-          .order('first_name', { ascending: true });
-        let wellnessQuery = supabase
-          .from('wellness_logs')
-          .select('*')
-          .gte('log_date', sinceDate)
-          .order('log_date', { ascending: false });
-        let sessionsQuery = supabase
-          .from('session_logs')
-          .select('*')
-          .gte('session_date', sinceDate)
-          .order('session_date', { ascending: false });
-
-        if (scopeTeamId !== 'ALL') {
-          profilesQuery = profilesQuery.in('id', athleteIdsForTeam);
-          wellnessQuery = wellnessQuery.in('athlete_id', athleteIdsForTeam);
-          sessionsQuery = sessionsQuery.in('athlete_id', athleteIdsForTeam);
-        }
-
         const [profilesRes, wellnessRes, sessionsRes] = await Promise.all([
-          profilesQuery,
-          wellnessQuery,
-          sessionsQuery,
+          supabase
+            .from('profiles')
+            .select('*')
+            .in('id', athleteIdsForTeam)
+            .order('first_name', { ascending: true }),
+          supabase
+            .from('wellness_logs')
+            .select('*')
+            .in('athlete_id', athleteIdsForTeam)
+            .gte('log_date', sinceDate)
+            .order('log_date', { ascending: false }),
+          supabase
+            .from('session_logs')
+            .select('*')
+            .in('athlete_id', athleteIdsForTeam)
+            .gte('session_date', sinceDate)
+            .order('session_date', { ascending: false }),
         ]);
 
         if (profilesRes.error) {
@@ -455,19 +449,40 @@ const CoachDashboard: React.FC = () => {
 
         if (!hasCoachAccess) return;
 
-        let initialTeamId = 'ALL';
-        let initialTeamName = 'All Teams';
+        let initialTeamId = '';
+        let initialTeamName = 'No Teams Yet';
 
         if (superAdmin) {
-          if (storedTeam?.team_id) {
-            initialTeamId = storedTeam.team_id;
-            initialTeamName = storedTeam.team_name;
-          } else {
-            initialTeamId = 'ALL';
-            initialTeamName = 'All Teams';
+          const { data: teamsData, error: teamsErr } = await supabase
+            .from('teams')
+            .select('*')
+            .order('created_at', { ascending: true });
+          if (!mounted) return;
+          if (teamsErr) {
+            setFetchError(formatSupabaseError('teams.select', teamsErr));
+          }
+          const teamsList = (teamsData as TeamRecord[]) || [];
+          setAllTeams(teamsList);
+
+          // Always default to a single individual team (saved session match or first team e.g. PRG HP Camp 2027)
+          const matchedStored = storedTeam?.team_id
+            ? teamsList.find((t) => t.id === storedTeam.team_id)
+            : null;
+          const resolvedTeam = matchedStored || teamsList[0] || null;
+
+          if (resolvedTeam) {
+            initialTeamId = resolvedTeam.id;
+            initialTeamName = resolvedTeam.name;
+            writeActiveTeamSession({
+              team_id: resolvedTeam.id,
+              team_name: resolvedTeam.name,
+              role: 'coach',
+              route_override: resolvedTeam.route_override,
+              code: storedTeam?.code,
+            });
           }
         } else {
-          // Non-super-admin coaches MUST be strictly scoped to their login code's team_id
+          // Non-super-admin coaches MUST be strictly scoped to their own coached team_id
           const verifiedStored = storedTeam
             ? myCoachTeams.find((t) => t.team_id === storedTeam.team_id)
             : null;
@@ -505,25 +520,21 @@ const CoachDashboard: React.FC = () => {
   }, [fetchScopedCoachData]);
 
   const handleTeamSwitch = async (nextTeamId: string) => {
+    if (!nextTeamId) return;
+
     if (isSuperAdmin) {
+      const matched = allTeams.find((t) => t.id === nextTeamId);
+      if (!matched) return;
       setSelectedAthleteId('SQUAD');
-      setActiveTeamId(nextTeamId);
-      if (nextTeamId === 'ALL') {
-        setActiveTeamName('All Teams');
-        writeActiveTeamSession(null);
-      } else {
-        const matched = allTeams.find((t) => t.id === nextTeamId);
-        setActiveTeamName(matched?.name || 'Team');
-        if (matched) {
-          writeActiveTeamSession({
-            team_id: matched.id,
-            team_name: matched.name,
-            role: 'coach',
-            route_override: matched.route_override,
-          });
-        }
-      }
-      await fetchScopedCoachData(nextTeamId, true);
+      setActiveTeamId(matched.id);
+      setActiveTeamName(matched.name);
+      writeActiveTeamSession({
+        team_id: matched.id,
+        team_name: matched.name,
+        role: 'coach',
+        route_override: matched.route_override,
+      });
+      await fetchScopedCoachData(matched.id, true);
       return;
     }
 
@@ -645,7 +656,18 @@ const CoachDashboard: React.FC = () => {
       }
 
       const created = data as TeamRecord;
-      setAllTeams((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
+      setAllTeams((prev) => [...prev.filter((t) => t.id !== created.id), created]);
+      if (!activeTeamId) {
+        setActiveTeamId(created.id);
+        setActiveTeamName(created.name);
+        writeActiveTeamSession({
+          team_id: created.id,
+          team_name: created.name,
+          role: 'coach',
+          route_override: created.route_override,
+        });
+        await fetchScopedCoachData(created.id, true);
+      }
       setNewTeamName('');
       setNewPlayerCode('');
       setNewCoachCode('');
@@ -660,29 +682,7 @@ const CoachDashboard: React.FC = () => {
     }
   };
 
-  // Map userId -> team name for All Teams view
-  const teamNameById = useMemo(() => {
-    const map: Record<string, string> = {};
-    allTeams.forEach((t) => {
-      map[t.id] = t.name;
-    });
-    coachedTeams.forEach((t) => {
-      map[t.team_id] = t.team_name;
-    });
-    return map;
-  }, [allTeams, coachedTeams]);
-
-  const userTeamNameMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    memberships.forEach((m) => {
-      if (m.role === 'athlete' && teamNameById[m.team_id]) {
-        map[m.user_id] = teamNameById[m.team_id];
-      }
-    });
-    return map;
-  }, [memberships, teamNameById]);
-
-  // Build per-athlete roster stats strictly for scoped profiles
+  // Build per-athlete roster stats strictly for the single selected team
   const rosterRows: RosterRow[] = useMemo(() => {
     const sevenDaysAgo = getLocalIsoDate(6);
 
@@ -709,10 +709,7 @@ const CoachDashboard: React.FC = () => {
           name: fullName,
           email: p.email,
           sport: p.primary_sport || 'General',
-          teamLabel:
-            activeTeamId !== 'ALL'
-              ? activeTeamName
-              : userTeamNameMap[p.id] || (p.access_code || p.cohort_code || 'Unassigned'),
+          teamLabel: activeTeamName,
           latestReadiness: latestW ? computeCompositeReadiness(latestW) : null,
           latestWellnessDate: latestW?.log_date || null,
           injuryFlag: Boolean(recentInjury),
@@ -749,7 +746,7 @@ const CoachDashboard: React.FC = () => {
         const rB = b.latestReadiness ?? 999;
         return rA - rB;
       });
-  }, [profiles, wellnessLogs, sessionLogs, activeTeamId, activeTeamName, userTeamNameMap, sortBy, sortDir]);
+  }, [profiles, wellnessLogs, sessionLogs, activeTeamName, sortBy, sortDir]);
 
   // Squad average KPIs (or selected athlete values when filtered)
   const kpiStats = useMemo(() => {
@@ -914,7 +911,7 @@ const CoachDashboard: React.FC = () => {
                 )}
               </div>
               <h1 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white mt-0.5">
-                {activeTeamId === 'ALL' ? 'All Client Teams' : activeTeamName}
+                {activeTeamName}
               </h1>
             </div>
           </div>
@@ -1132,19 +1129,24 @@ const CoachDashboard: React.FC = () => {
               {isSuperAdmin ? 'Team Switcher:' : 'My Squads:'}
             </label>
             {isSuperAdmin ? (
-              <select
-                id="coach-team-switcher"
-                value={activeTeamId}
-                onChange={(e) => handleTeamSwitch(e.target.value)}
-                className="bg-black border border-neutral-700 rounded-xl px-3.5 py-2 text-xs font-bold text-white outline-none focus:border-white"
-              >
-                <option value="ALL">All Teams ({allTeams.length})</option>
-                {allTeams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name} ({team.sport})
-                  </option>
-                ))}
-              </select>
+              allTeams.length > 0 ? (
+                <select
+                  id="coach-team-switcher"
+                  value={activeTeamId}
+                  onChange={(e) => handleTeamSwitch(e.target.value)}
+                  className="bg-black border border-neutral-700 rounded-xl px-3.5 py-2 text-xs font-bold text-white outline-none focus:border-white"
+                >
+                  {allTeams.map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name} ({team.sport})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 text-xs font-bold text-neutral-300">
+                  No Teams Created Yet
+                </span>
+              )
             ) : coachedTeams.length > 1 ? (
               <select
                 id="coach-team-switcher"
