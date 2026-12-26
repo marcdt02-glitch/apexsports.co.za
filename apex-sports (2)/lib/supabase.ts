@@ -154,6 +154,7 @@ export interface AthleteProfile {
   access_code?: string | null;
   cohort_code: string | null;
   access_tier: string | null;
+  role?: string | null;
   popia_consent?: boolean | null;
   popia_consent_at?: string | null;
   video_analysis_consent?: boolean | null;
@@ -163,9 +164,17 @@ export interface AthleteProfile {
   created_at?: string;
 }
 
+export const PRG_CAMP_ACCESS_CODE = 'PRG-HP26' as const;
+
+const COACH_ADMIN_EMAILS = new Set([
+  'admin@apexsports.co.za',
+  'marc@apexsports.co.za',
+  'performance@apexsports.co.za',
+]);
+
 export const isPrgCohortCode = (code?: string | null): boolean => {
   if (!code) return false;
-  return /^PRG/i.test(code.trim());
+  return code.trim().toUpperCase() === PRG_CAMP_ACCESS_CODE;
 };
 
 export const isPrgProfile = (
@@ -173,6 +182,35 @@ export const isPrgProfile = (
 ): boolean => {
   if (!profile) return false;
   return isPrgCohortCode(profile.access_code) || isPrgCohortCode(profile.cohort_code);
+};
+
+export const isCoachOrAdmin = (
+  profile?: Partial<Pick<AthleteProfile, 'email' | 'role' | 'access_tier'>> | null,
+  user?: { email?: string | null; app_metadata?: Record<string, any> | null } | null
+): boolean => {
+  const email = (profile?.email || user?.email || '').trim().toLowerCase();
+  if (email && COACH_ADMIN_EMAILS.has(email)) return true;
+
+  const role = String(
+    profile?.role || user?.app_metadata?.role || ''
+  )
+    .trim()
+    .toLowerCase();
+  if (role === 'admin' || role === 'coach') return true;
+
+  const tier = String(profile?.access_tier || '')
+    .trim()
+    .toLowerCase();
+  if (tier === 'admin' || tier === 'coach') return true;
+
+  return false;
+};
+
+export const hasPrgCampAccess = (
+  profile?: Partial<Pick<AthleteProfile, 'email' | 'role' | 'access_tier' | 'access_code' | 'cohort_code'>> | null,
+  user?: { email?: string | null; app_metadata?: Record<string, any> | null } | null
+): boolean => {
+  return isPrgProfile(profile) || isCoachOrAdmin(profile, user);
 };
 
 export const getPostAuthDestination = (
@@ -194,10 +232,22 @@ export interface AccessCodeValidationResult {
 }
 
 export const validateAccessCode = async (
-  rawCode: string
+  rawCode: string,
+  options?: { requirePrgCode?: boolean }
 ): Promise<AccessCodeValidationResult> => {
   const normalizedCode = rawCode.trim().toUpperCase();
+  const requirePrg = Boolean(options?.requirePrgCode);
+
   if (!normalizedCode) {
+    if (requirePrg) {
+      return {
+        valid: false,
+        accessCode: null,
+        cohortCode: null,
+        accessTier: 'standard',
+        error: `Please enter the PRG HP Camp access code (${PRG_CAMP_ACCESS_CODE}) to continue.`,
+      };
+    }
     return {
       valid: true,
       accessCode: null,
@@ -207,11 +257,21 @@ export const validateAccessCode = async (
     };
   }
 
-  // Prefer public.access_codes; fall back to public.cohorts if the new lookup table is not yet migrated
+  if (requirePrg && normalizedCode !== PRG_CAMP_ACCESS_CODE) {
+    return {
+      valid: false,
+      accessCode: null,
+      cohortCode: null,
+      accessTier: 'standard',
+      error: `Invalid PRG HP Camp access code "${normalizedCode}". This portal is restricted to the ${PRG_CAMP_ACCESS_CODE} cohort.`,
+    };
+  }
+
+  // Prefer public.access_codes (case-insensitive); fall back to public.cohorts if not yet migrated
   const { data: accessCodeRow, error: accessCodeError } = await supabase
     .from('access_codes')
     .select('code, cohort_code, access_tier, is_active')
-    .eq('code', normalizedCode)
+    .ilike('code', normalizedCode)
     .eq('is_active', true)
     .maybeSingle();
 
@@ -222,10 +282,11 @@ export const validateAccessCode = async (
       /access_codes/i.test(accessCodeError.message || ''));
 
   if (accessCodeRow) {
+    const canonicalCode = String(accessCodeRow.code || normalizedCode).trim().toUpperCase();
     return {
       valid: true,
-      accessCode: accessCodeRow.code,
-      cohortCode: accessCodeRow.cohort_code || accessCodeRow.code,
+      accessCode: canonicalCode,
+      cohortCode: (accessCodeRow.cohort_code || canonicalCode).trim().toUpperCase(),
       accessTier: accessCodeRow.access_tier || 'pilot',
       error: null,
     };
@@ -235,7 +296,7 @@ export const validateAccessCode = async (
     const { data: cohort, error: cohortError } = await supabase
       .from('cohorts')
       .select('code, is_active')
-      .eq('code', normalizedCode)
+      .ilike('code', normalizedCode)
       .eq('is_active', true)
       .maybeSingle();
 
@@ -255,14 +316,17 @@ export const validateAccessCode = async (
         accessCode: null,
         cohortCode: null,
         accessTier: 'standard',
-        error: `Invalid or inactive access code "${normalizedCode}". Check your club/camp code or leave it blank for standard Athlete Portal access.`,
+        error: requirePrg
+          ? `Access code "${normalizedCode}" is not active. Please check your PRG HP Camp code.`
+          : `Invalid or inactive access code "${normalizedCode}". Check your club/camp code or leave it blank for standard Athlete Portal access.`,
       };
     }
 
+    const canonicalCode = String(cohort.code || normalizedCode).trim().toUpperCase();
     return {
       valid: true,
-      accessCode: cohort.code,
-      cohortCode: cohort.code,
+      accessCode: canonicalCode,
+      cohortCode: canonicalCode,
       accessTier: 'pilot',
       error: null,
     };

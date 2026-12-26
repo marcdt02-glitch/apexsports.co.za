@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { AthleteData, parseAthleteData, MOCK_CSV_DATA } from '../utils/dataEngine';
 import { fetchAthleteFromGoogle } from '../utils/googleIntegration';
-import { supabase, isSupabaseConfigured, AthleteProfile } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, AthleteProfile, isPrgProfile } from '../lib/supabase';
 
 const buildPrgAthleteFromProfile = (profile: AthleteProfile): AthleteData => {
     const fullName =
@@ -10,7 +10,7 @@ const buildPrgAthleteFromProfile = (profile: AthleteProfile): AthleteData => {
         'Athlete';
 
     const activeCode = (profile.access_code || profile.cohort_code || '').trim();
-    const isPrgCohort = /^PRG/i.test(activeCode);
+    const isPrgCohort = isPrgProfile(profile);
     const resolvedRole = profile.position_role || profile.position || '';
     const noteParts = [
         profile.primary_sport ? `Sport: ${profile.primary_sport}` : '',

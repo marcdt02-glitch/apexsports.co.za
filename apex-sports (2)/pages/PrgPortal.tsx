@@ -32,6 +32,9 @@ import {
   getAssessmentPresetsForSport,
   validateAccessCode,
   isPrgProfile,
+  hasPrgCampAccess,
+  isCoachOrAdmin,
+  PRG_CAMP_ACCESS_CODE,
 } from '../lib/supabase';
 import { useData } from '../context/DataContext';
 import { ApexLogo } from '../components/ApexLogo';
@@ -47,7 +50,7 @@ import {
   isMinorAge,
 } from '../components/PopiaConsentFields';
 
-const EXAMPLE_ACCESS_CODE = 'PRG-HP26';
+const EXAMPLE_ACCESS_CODE = PRG_CAMP_ACCESS_CODE;
 
 const GoogleMark: React.FC = () => (
   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -109,6 +112,11 @@ const PrgPortal: React.FC = () => {
   const [guardianConsent, setGuardianConsent] = useState(false);
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+
+  // Existing-profile PRG Camp Access Gate State
+  const [unlockCode, setUnlockCode] = useState('');
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   // Logo fallback state
   const [logoFailed, setLogoFailed] = useState(false);
@@ -374,9 +382,20 @@ const PrgPortal: React.FC = () => {
       }
     }
 
+    const isStaff = isCoachOrAdmin(null, session.user);
+
+    if (!isStaff && !normalizedCode) {
+      setOnboardingError(
+        `Please enter your PRG HP Camp access code (${PRG_CAMP_ACCESS_CODE}) to continue.`
+      );
+      return;
+    }
+
     setOnboardingBusy(true);
     try {
-      const codeCheck = await validateAccessCode(normalizedCode);
+      const codeCheck = await validateAccessCode(normalizedCode, {
+        requirePrgCode: !isStaff,
+      });
       if (!codeCheck.valid) {
         setOnboardingError(codeCheck.error || 'Invalid access code.');
         setOnboardingBusy(false);
@@ -504,6 +523,76 @@ const PrgPortal: React.FC = () => {
       setOnboardingError(err?.message || 'Unable to save consent. Please try again.');
     } finally {
       setOnboardingBusy(false);
+    }
+  };
+
+  const handleUnlockPrgAccess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session?.user || !profile) return;
+
+    setUnlockError(null);
+    setUnlockBusy(true);
+    try {
+      const codeCheck = await validateAccessCode(unlockCode, { requirePrgCode: true });
+      if (!codeCheck.valid || !codeCheck.accessCode) {
+        setUnlockError(
+          codeCheck.error ||
+            `Invalid PRG HP Camp access code. Only athletes with ${PRG_CAMP_ACCESS_CODE} can unlock this portal.`
+        );
+        setUnlockBusy(false);
+        return;
+      }
+
+      const baseUpdate = {
+        cohort_code: codeCheck.cohortCode,
+        access_tier: codeCheck.accessTier,
+      };
+      const extendedUpdate = {
+        ...baseUpdate,
+        access_code: codeCheck.accessCode,
+      };
+
+      let { data: updatedProfile, error: updateError } = await supabase
+        .from('profiles')
+        .update(extendedUpdate)
+        .eq('id', session.user.id)
+        .select()
+        .single();
+
+      const missingAccessCodeColumn =
+        updateError &&
+        (updateError.code === '42703' ||
+          updateError.code === 'PGRST204' ||
+          /access_code/i.test(updateError.message || ''));
+
+      if (missingAccessCodeColumn) {
+        const retry = await supabase
+          .from('profiles')
+          .update(baseUpdate)
+          .eq('id', session.user.id)
+          .select()
+          .single();
+        updatedProfile = retry.data;
+        updateError = retry.error;
+      }
+
+      if (updateError) throw updateError;
+
+      const hydratedProfile: AthleteProfile = {
+        ...(updatedProfile as AthleteProfile),
+        access_code: (updatedProfile as AthleteProfile)?.access_code ?? codeCheck.accessCode,
+        cohort_code: (updatedProfile as AthleteProfile)?.cohort_code ?? codeCheck.cohortCode,
+      };
+
+      setProfile(hydratedProfile);
+      setUnlockCode('');
+      const rows = await fetchAssessments(session.user.id);
+      setActiveTab(rows.length > 0 ? 'history' : 'spat');
+    } catch (err: any) {
+      console.error('Failed to unlock PRG camp access:', err);
+      setUnlockError(err?.message || 'Unable to verify access code. Please try again.');
+    } finally {
+      setUnlockBusy(false);
     }
   };
 
@@ -937,22 +1026,31 @@ const PrgPortal: React.FC = () => {
                   htmlFor="prg-invite-code"
                   className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
                 >
-                  Access / Club Code{' '}
-                  <span className="text-slate-400 normal-case tracking-normal">(Optional)</span>
+                  PRG Camp Access Code{' '}
+                  {isCoachOrAdmin(null, session.user) ? (
+                    <span className="text-slate-400 normal-case tracking-normal">(Optional for Coach/Admin)</span>
+                  ) : (
+                    <span className="text-slate-300 normal-case tracking-normal">(Required)</span>
+                  )}
                 </label>
                 <div className="relative flex items-center bg-[#0e1935] border border-[#ceb888]/25 rounded-xl focus-within:border-[#ceb888] transition-colors">
                   <ShieldCheck className="w-4 h-4 text-[#ceb888] ml-3.5 shrink-0" />
                   <input
                     id="prg-invite-code"
                     type="text"
+                    required={!isCoachOrAdmin(null, session.user)}
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                    placeholder={`e.g. ${EXAMPLE_ACCESS_CODE} (optional)`}
+                    placeholder={EXAMPLE_ACCESS_CODE}
                     className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-slate-400/60 outline-none"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1.5">
-                  Joining the PRG HP Camp cohort? Enter <span className="font-mono text-[#ceb888]">{EXAMPLE_ACCESS_CODE}</span>. Otherwise leave blank for standard Lab access.
+                  Enter your PRG HP Camp cohort code to unlock this portal. Not in the PRG camp?{' '}
+                  <Link to="/portal" className="text-[#ceb888] underline underline-offset-4 hover:text-white">
+                    Use the standard Athlete Portal
+                  </Link>
+                  .
                 </p>
               </div>
 
@@ -1188,6 +1286,118 @@ const PrgPortal: React.FC = () => {
     );
   }
 
+  // --- STATE 3C: PRG HP Camp Access Code Gate (Signed-in athlete without PRG-HP26 and not Coach/Admin) ---
+  if (!hasPrgCampAccess(profile, session.user)) {
+    return (
+      <div className={`min-h-screen ${prgPageBg} flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden`}>
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 85% 10%, rgba(128, 0, 0, 0.3) 0%, transparent 45%), radial-gradient(circle at 15% 85%, rgba(206, 184, 136, 0.14) 0%, transparent 45%)',
+          }}
+        />
+        <div className="w-full max-w-md relative z-10">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3">
+              {renderBrandMark('w-9 h-9')}
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-[#ceb888]">
+                  PRG HP Camp Portal
+                </p>
+                <p className="text-xs text-slate-300 truncate max-w-[200px]">
+                  {session.user.email}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#162447] border border-[#ceb888]/25 text-xs text-slate-200 hover:text-white hover:border-[#ceb888] transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+
+          <div className="bg-[#162447]/90 backdrop-blur-md border border-[#ceb888]/25 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0e1935] border border-[#ceb888]/30 text-[10px] font-mono uppercase tracking-widest text-[#ceb888] mb-3">
+                <Lock className="w-3 h-3" />
+                Cohort Access Required
+              </div>
+              <h1 className="text-2xl font-black tracking-tight text-white">
+                PRG HP Camp Gate
+              </h1>
+              <p className="text-sm text-slate-300 mt-1 leading-relaxed">
+                This portal is reserved for Paul Roos Gymnasium HP Camp athletes. Enter your camp access code below to unlock it, or return to the standard Apex Athlete Portal.
+              </p>
+            </div>
+
+            {unlockError && (
+              <div className="p-3.5 rounded-xl bg-[#2a121b] border border-[#800000] flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-[#ceb888] shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-100 leading-relaxed">{unlockError}</p>
+              </div>
+            )}
+
+            <form onSubmit={handleUnlockPrgAccess} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="prg-unlock-code"
+                  className="block text-[11px] font-mono uppercase tracking-widest text-[#ceb888] mb-1.5"
+                >
+                  PRG Camp Access Code
+                </label>
+                <div className="relative flex items-center bg-[#0e1935] border border-[#ceb888]/25 rounded-xl focus-within:border-[#ceb888] transition-colors">
+                  <ShieldCheck className="w-4 h-4 text-[#ceb888] ml-3.5 shrink-0" />
+                  <input
+                    id="prg-unlock-code"
+                    type="text"
+                    required
+                    value={unlockCode}
+                    onChange={(e) => setUnlockCode(e.target.value.toUpperCase())}
+                    placeholder="Enter cohort code"
+                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-slate-400/60 outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={unlockBusy || !unlockCode.trim()}
+                className="w-full py-3.5 px-4 rounded-xl bg-[#800000] border border-[#ceb888]/45 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#9b1c1c] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-[#800000]/25"
+              >
+                {unlockBusy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Verifying Code...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Unlock PRG Camp Portal</span>
+                    <ArrowRight className="w-4 h-4 text-[#ceb888]" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="pt-4 border-t border-[#ceb888]/20">
+              <button
+                type="button"
+                onClick={handleOpenPrgApexPortal}
+                className="w-full py-3 px-4 rounded-xl bg-[#0e1935] border border-[#ceb888]/25 text-slate-200 hover:text-white hover:border-[#ceb888] text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+              >
+                <LayoutDashboard className="w-4 h-4 text-[#ceb888]" />
+                <span>Go to Standard Athlete Portal</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // --- STATE 4: Signed In & Onboarded Portal ---
   const fullName =
     [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
@@ -1195,40 +1405,13 @@ const PrgPortal: React.FC = () => {
     'Athlete';
   const resolvedCode = (profile.access_code || profile.cohort_code || '').trim();
   const isPrgCohort = isPrgProfile(profile);
-  const resolvedSport = profile.primary_sport || (isPrgCohort ? 'Field Hockey' : 'General Performance');
+  const resolvedSport = profile.primary_sport || 'Field Hockey';
   const resolvedRole = profile.position_role || profile.position || '';
   const gkEligible = isHockeyGoalkeeper(profile);
   const sportAssessments = getAssessmentPresetsForSport(resolvedSport).filter(
     (preset) => preset !== 'Other'
   );
-
-  // Sport-filtered programs/packages (only displayed to non-PRG athletes; PRG HP Camp stays 100% free of pricing/sales copy)
-  const eligiblePackages = !isPrgCohort
-    ? [
-        ...(gkEligible
-          ? [
-              {
-                name: 'Apex Membership (Hockey GK)',
-                detail: 'Quarterly testing, BridgeAthletic S&C, mentorship, SPAT & Video Lab',
-                to: '/services',
-                badge: 'GK Eligible',
-              },
-            ]
-          : []),
-        {
-          name: 'Apex Lab Package',
-          detail: `Video Lab + Mental + SPAT tailored for ${resolvedSport}`,
-          to: '/services',
-          badge: resolvedSport,
-        },
-        {
-          name: 'Performance Testing & 12-Week S&C',
-          detail: `Force-plate diagnostics & BridgeAthletic programming for ${resolvedSport}`,
-          to: '/services',
-          badge: 'All Sports',
-        },
-      ]
-    : [];
+  const eligiblePackages: { name: string; detail: string; to: string; badge: string }[] = [];
 
   return (
     <div className={`min-h-screen ${prgPageBg} flex flex-col relative`}>
@@ -1240,12 +1423,18 @@ const PrgPortal: React.FC = () => {
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm sm:text-base font-black tracking-tight text-white truncate">
-                  {isPrgCohort ? 'PRG HP Camp Portal' : 'Apex Athlete Portal'}
+                  PRG HP Camp Portal
                 </h1>
-                {resolvedCode && (
+                {resolvedCode ? (
                   <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#800000]/80 border border-[#ceb888]/40 text-[10px] font-mono uppercase tracking-wider text-[#ceb888]">
                     {resolvedCode}
                   </span>
+                ) : (
+                  !isPrgCohort && (
+                    <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#800000]/80 border border-[#ceb888]/40 text-[10px] font-mono uppercase tracking-wider text-[#ceb888]">
+                      Coach / Admin
+                    </span>
+                  )
                 )}
                 {profile.primary_sport && (
                   <span className="hidden md:inline-block px-2 py-0.5 rounded bg-[#0e1935] border border-[#ceb888]/25 text-[10px] font-mono uppercase tracking-wider text-slate-200">
