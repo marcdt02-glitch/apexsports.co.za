@@ -28,6 +28,8 @@ import {
   getSportPositionPlaceholder,
   validateAccessCode,
   getPostAuthDestination,
+  PENDING_ACCESS_CODE_STORAGE_KEY,
+  PRG_CAMP_ACCESS_CODE,
 } from '../../lib/supabase';
 import {
   PopiaConsentFields,
@@ -38,7 +40,8 @@ import {
   isMinorAge,
 } from '../../components/PopiaConsentFields';
 
-const EXAMPLE_ACCESS_CODE = 'PRG-HP26';
+const UNRECOGNIZED_CODE_MESSAGE =
+  'Code not recognized. Leave blank to enter the standard Apex Portal.';
 
 const GoogleMark: React.FC = () => (
   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -61,6 +64,36 @@ const GoogleMark: React.FC = () => (
   </svg>
 );
 
+const readStoredPendingCode = (): string => {
+  try {
+    return (sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+};
+
+const writeStoredPendingCode = (rawCode: string): string => {
+  const normalized = rawCode.trim().toUpperCase();
+  try {
+    if (normalized) {
+      sessionStorage.setItem(PENDING_ACCESS_CODE_STORAGE_KEY, normalized);
+    } else {
+      sessionStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+  return normalized;
+};
+
+const clearStoredPendingCode = () => {
+  try {
+    sessionStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
 const PortalLogin: React.FC = () => {
   const navigate = useNavigate();
   const { fetchAndAddAthlete, upsertSupabasePrgAthlete } = useData();
@@ -72,14 +105,28 @@ const PortalLogin: React.FC = () => {
   const [profile, setProfile] = useState<AthleteProfile | null>(null);
   const [redirecting, setRedirecting] = useState<boolean>(false);
 
-  // Email/Password Auth Form State
+  // Unified Login / Sign-Up Form State
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [authAccessCode, setAuthAccessCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // Inline Forgot Password State
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSent, setResetSent] = useState(false);
+
+  // Unrecognized Access Code Recovery State (when an existing signed-in user enters an invalid code)
+  const [invalidCodeReview, setInvalidCodeReview] = useState(false);
+  const [retryAccessCode, setRetryAccessCode] = useState('');
+  const [retryCodeBusy, setRetryCodeBusy] = useState(false);
+  const [retryCodeError, setRetryCodeError] = useState<string | null>(null);
 
   // Legacy Coach Passcode / PIN State (for Google Sheets / Team / Admin accounts)
   const [showLegacyPin, setShowLegacyPin] = useState(false);
@@ -132,6 +179,60 @@ const PortalLogin: React.FC = () => {
     [navigate, upsertSupabasePrgAthlete]
   );
 
+  const persistAccessCodeOnProfile = useCallback(
+    async (
+      userId: string,
+      existingProfile: AthleteProfile,
+      validated: { accessCode: string; cohortCode: string | null; accessTier: string }
+    ): Promise<AthleteProfile> => {
+      const baseUpdate = {
+        cohort_code: validated.cohortCode,
+        access_tier: validated.accessTier,
+      };
+      const extendedUpdate = {
+        ...baseUpdate,
+        access_code: validated.accessCode,
+      };
+
+      let { data: updatedProfile, error: updateError } = await supabase
+        .from('profiles')
+        .update(extendedUpdate)
+        .eq('id', userId)
+        .select()
+        .single();
+
+      const missingAccessCodeColumn =
+        updateError &&
+        (updateError.code === '42703' ||
+          updateError.code === 'PGRST204' ||
+          /access_code/i.test(updateError.message || ''));
+
+      if (missingAccessCodeColumn) {
+        const retry = await supabase
+          .from('profiles')
+          .update(baseUpdate)
+          .eq('id', userId)
+          .select()
+          .single();
+        updatedProfile = retry.data;
+        updateError = retry.error;
+      }
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      return {
+        ...existingProfile,
+        ...(updatedProfile as AthleteProfile),
+        access_code: (updatedProfile as AthleteProfile)?.access_code ?? validated.accessCode,
+        cohort_code: (updatedProfile as AthleteProfile)?.cohort_code ?? validated.cohortCode,
+        access_tier: (updatedProfile as AthleteProfile)?.access_tier ?? validated.accessTier,
+      };
+    },
+    []
+  );
+
   const handleSignedInUser = useCallback(
     async (user: User) => {
       if (handledUserIdRef.current === user.id) return;
@@ -139,7 +240,15 @@ const PortalLogin: React.FC = () => {
 
       setProfileLoading(true);
       setOnboardingError(null);
+      setRetryCodeError(null);
+
       try {
+        const storedPendingCode = readStoredPendingCode();
+        const metadataPendingCode = String(user.user_metadata?.pending_access_code || '')
+          .trim()
+          .toUpperCase();
+        const pendingCode = storedPendingCode || metadataPendingCode;
+
         const { data, error } = await supabase
           .from('profiles')
           .select('*')
@@ -148,14 +257,22 @@ const PortalLogin: React.FC = () => {
 
         if (error) throw error;
 
+        // First-time user (no profiles row yet): pre-fill onboarding form
         if (!data) {
           setProfile(null);
           prefillNamesFromUser(user);
+          if (pendingCode) {
+            setAccessCode(pendingCode);
+            const codeCheck = await validateAccessCode(pendingCode);
+            clearStoredPendingCode();
+            if (!codeCheck.valid) {
+              setOnboardingError(codeCheck.error || UNRECOGNIZED_CODE_MESSAGE);
+            }
+          }
           return;
         }
 
-        const loadedProfile = data as AthleteProfile;
-        setProfile(loadedProfile);
+        let loadedProfile = data as AthleteProfile;
 
         // Pre-fill consent values in case an older profile still requires POPIA / minor consent
         setAge(loadedProfile.age != null ? String(loadedProfile.age) : '');
@@ -164,6 +281,28 @@ const PortalLogin: React.FC = () => {
         setGuardianName(loadedProfile.guardian_name || '');
         setParentEmail(loadedProfile.parent_email || '');
         setGuardianConsent(Boolean(loadedProfile.guardian_consent));
+
+        // If the user typed an Access / Club Code on login (Email or Google), validate & save it now
+        if (storedPendingCode) {
+          const codeCheck = await validateAccessCode(storedPendingCode);
+          clearStoredPendingCode();
+
+          if (!codeCheck.valid || !codeCheck.accessCode) {
+            setProfile(loadedProfile);
+            setRetryAccessCode(storedPendingCode);
+            setRetryCodeError(codeCheck.error || UNRECOGNIZED_CODE_MESSAGE);
+            setInvalidCodeReview(true);
+            return;
+          }
+
+          loadedProfile = await persistAccessCodeOnProfile(user.id, loadedProfile, {
+            accessCode: codeCheck.accessCode,
+            cohortCode: codeCheck.cohortCode,
+            accessTier: codeCheck.accessTier,
+          });
+        }
+
+        setProfile(loadedProfile);
 
         if (!profileNeedsPopiaConsent(loadedProfile)) {
           routeAuthenticatedProfile(loadedProfile);
@@ -176,7 +315,7 @@ const PortalLogin: React.FC = () => {
         setProfileLoading(false);
       }
     },
-    [prefillNamesFromUser, routeAuthenticatedProfile]
+    [persistAccessCodeOnProfile, prefillNamesFromUser, routeAuthenticatedProfile]
   );
 
   // Surface any OAuth error params in the callback URL
@@ -237,6 +376,8 @@ const PortalLogin: React.FC = () => {
         handledUserIdRef.current = null;
         setProfile(null);
         setRedirecting(false);
+        setInvalidCodeReview(false);
+        setRetryCodeError(null);
       }
     });
 
@@ -252,6 +393,9 @@ const PortalLogin: React.FC = () => {
     setAuthError(null);
     setAuthNotice(null);
     setAuthBusy(true);
+
+    // Store any entered Access / Club Code before OAuth redirect so we route straight to /prg when Google returns
+    writeStoredPendingCode(authAccessCode);
 
     try {
       const { error } = await supabase.auth.signInWithOAuth({
@@ -284,6 +428,8 @@ const PortalLogin: React.FC = () => {
       return;
     }
 
+    const normalizedCode = writeStoredPendingCode(authAccessCode);
+
     setAuthBusy(true);
     try {
       if (authMode === 'signin') {
@@ -298,6 +444,7 @@ const PortalLogin: React.FC = () => {
           password,
           options: {
             emailRedirectTo: `${window.location.origin}/portal`,
+            data: normalizedCode ? { pending_access_code: normalizedCode } : undefined,
           },
         });
         if (error) throw error;
@@ -310,9 +457,79 @@ const PortalLogin: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Email auth error:', err);
+      clearStoredPendingCode();
       setAuthError(err?.message || 'Authentication failed. Please check your credentials.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetSent(false);
+
+    const targetEmail = resetEmail.trim();
+    if (!targetEmail) {
+      setResetError('Please enter the email address associated with your account.');
+      return;
+    }
+
+    setResetBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+        redirectTo: `${window.location.origin}/update-password`,
+      });
+      if (error) throw error;
+      setResetSent(true);
+    } catch (err: any) {
+      console.error('Password reset request error:', err);
+      setResetError(err?.message || 'Unable to send password reset email. Please try again.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleRetryAccessCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session?.user || !profile) return;
+
+    setRetryCodeError(null);
+    const trimmed = retryAccessCode.trim();
+
+    if (!trimmed) {
+      setInvalidCodeReview(false);
+      if (!profileNeedsPopiaConsent(profile)) {
+        routeAuthenticatedProfile(profile);
+      }
+      return;
+    }
+
+    setRetryCodeBusy(true);
+    try {
+      const codeCheck = await validateAccessCode(trimmed);
+      if (!codeCheck.valid || !codeCheck.accessCode) {
+        setRetryCodeError(codeCheck.error || UNRECOGNIZED_CODE_MESSAGE);
+        setRetryCodeBusy(false);
+        return;
+      }
+
+      const updated = await persistAccessCodeOnProfile(session.user.id, profile, {
+        accessCode: codeCheck.accessCode,
+        cohortCode: codeCheck.cohortCode,
+        accessTier: codeCheck.accessTier,
+      });
+
+      setProfile(updated);
+      setInvalidCodeReview(false);
+      if (!profileNeedsPopiaConsent(updated)) {
+        routeAuthenticatedProfile(updated);
+      }
+    } catch (err: any) {
+      console.error('Failed to validate retry access code:', err);
+      setRetryCodeError(err?.message || UNRECOGNIZED_CODE_MESSAGE);
+    } finally {
+      setRetryCodeBusy(false);
     }
   };
 
@@ -395,7 +612,7 @@ const PortalLogin: React.FC = () => {
     try {
       const codeCheck = await validateAccessCode(accessCode);
       if (!codeCheck.valid) {
-        setOnboardingError(codeCheck.error || 'Invalid access code.');
+        setOnboardingError(codeCheck.error || UNRECOGNIZED_CODE_MESSAGE);
         setOnboardingBusy(false);
         return;
       }
@@ -455,6 +672,7 @@ const PortalLogin: React.FC = () => {
         access_code: (createdProfile as AthleteProfile)?.access_code ?? codeCheck.accessCode,
       };
 
+      clearStoredPendingCode();
       setProfile(hydratedProfile);
       routeAuthenticatedProfile(hydratedProfile);
     } catch (err: any) {
@@ -519,9 +737,11 @@ const PortalLogin: React.FC = () => {
   };
 
   const handleSignOut = async () => {
+    clearStoredPendingCode();
     await supabase.auth.signOut();
     setEmail('');
     setPassword('');
+    setAuthAccessCode('');
     setAuthError(null);
     setAuthNotice(null);
   };
@@ -541,7 +761,108 @@ const PortalLogin: React.FC = () => {
     );
   }
 
-  // --- STATE 2: Signed In, First-Time Onboarding ---
+  // --- STATE 2: Signed In, Unrecognized Code Entered on Login ---
+  if (session && profile && invalidCodeReview) {
+    return (
+      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 pt-28 pb-16">
+        <div className="w-full max-w-md">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3 min-w-0">
+              <img src="/images/logo.png" alt="Apex Sports" className="w-9 h-9 object-contain shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-neutral-400">
+                  Apex Athlete Portal
+                </p>
+                <p className="text-xs text-neutral-300 truncate">{session.user.email}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 text-xs text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+
+          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5">
+            <div>
+              <h1 className="text-xl font-black tracking-tight text-white">
+                Check Your Access / Club Code
+              </h1>
+              <p className="text-sm text-neutral-400 mt-1">
+                You are signed in, but the access code entered was not recognized.
+              </p>
+            </div>
+
+            {retryCodeError && (
+              <div className="p-3.5 rounded-xl bg-red-950/50 border border-red-800/70 flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-red-100 leading-relaxed">{retryCodeError}</p>
+              </div>
+            )}
+
+            <form onSubmit={handleRetryAccessCodeSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="retry-access-code"
+                  className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                >
+                  Access / Club Code (Optional)
+                </label>
+                <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+                  <ShieldCheck className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                  <input
+                    id="retry-access-code"
+                    type="text"
+                    value={retryAccessCode}
+                    onChange={(e) => setRetryAccessCode(e.target.value.toUpperCase())}
+                    placeholder={`e.g. ${PRG_CAMP_ACCESS_CODE}`}
+                    className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-neutral-600 outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={retryCodeBusy}
+                className="w-full py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-neutral-200 transition-all disabled:opacity-50"
+              >
+                {retryCodeBusy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{retryAccessCode.trim() ? 'Apply Code & Continue' : 'Enter Standard Apex Portal'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRetryAccessCode('');
+                  setInvalidCodeReview(false);
+                  if (!profileNeedsPopiaConsent(profile)) {
+                    routeAuthenticatedProfile(profile);
+                  }
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-600 text-xs font-bold uppercase tracking-wider transition-colors"
+              >
+                Skip Code &amp; Open Standard Apex Portal
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- STATE 3: Signed In, First-Time Onboarding ---
   if (session && !profile) {
     const consentState: PopiaConsentState = {
       age,
@@ -707,8 +1028,7 @@ const PortalLogin: React.FC = () => {
                   htmlFor="portal-access-code"
                   className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
                 >
-                  Access / Club Code{' '}
-                  <span className="text-neutral-500 normal-case tracking-normal">(Optional)</span>
+                  Access / Club Code (Optional)
                 </label>
                 <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
                   <ShieldCheck className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
@@ -717,12 +1037,12 @@ const PortalLogin: React.FC = () => {
                     type="text"
                     value={accessCode}
                     onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                    placeholder={`e.g. ${EXAMPLE_ACCESS_CODE} (optional)`}
+                    placeholder={`e.g. ${PRG_CAMP_ACCESS_CODE}`}
                     className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-neutral-600 outline-none"
                   />
                 </div>
                 <p className="text-[11px] text-neutral-500 mt-1.5">
-                  Leave blank for standard Athlete Portal access, or enter a club/camp code if provided.
+                  Have a school, camp, or club code? Enter it here to go straight to your team portal. Leave blank for the standard Apex Athlete Portal.
                 </p>
               </div>
 
@@ -768,7 +1088,7 @@ const PortalLogin: React.FC = () => {
     );
   }
 
-  // --- STATE 3: Existing Profile Needing POPIA / Minor Consent ---
+  // --- STATE 4: Existing Profile Needing POPIA / Minor Consent ---
   if (session && profile && profileNeedsPopiaConsent(profile)) {
     const consentState: PopiaConsentState = {
       age,
@@ -865,7 +1185,7 @@ const PortalLogin: React.FC = () => {
     );
   }
 
-  // --- STATE 4: Unauthenticated Standard Athlete Login ---
+  // --- STATE 5: Unauthenticated Unified Athlete Login & Sign-Up ---
   return (
     <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center pt-32 pb-16 px-4 relative overflow-hidden">
       <div className="w-full max-w-md relative z-10">
@@ -881,7 +1201,7 @@ const PortalLogin: React.FC = () => {
             Athlete Sign In
           </h1>
           <p className="text-sm text-neutral-400 mt-2">
-            Sign in to access your performance dashboard, Video Lab, and mental assessments.
+            One login for your Apex Athlete Dashboard, Video Lab, SPAT, and team portals.
           </p>
         </div>
 
@@ -931,6 +1251,12 @@ const PortalLogin: React.FC = () => {
             <span>Continue with Google</span>
           </button>
 
+          {authAccessCode.trim() && (
+            <p className="mt-2 text-center text-[11px] font-mono text-neutral-400">
+              Code <span className="text-white font-semibold">{authAccessCode.trim().toUpperCase()}</span> will be applied automatically after Google sign-in.
+            </p>
+          )}
+
           {/* Divider */}
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
@@ -964,6 +1290,7 @@ const PortalLogin: React.FC = () => {
               type="button"
               onClick={() => {
                 setAuthMode('signup');
+                setShowForgotPassword(false);
                 setAuthError(null);
                 setAuthNotice(null);
               }}
@@ -977,7 +1304,7 @@ const PortalLogin: React.FC = () => {
             </button>
           </div>
 
-          {/* Email + Password Form */}
+          {/* Email + Password + Optional Access Code Form */}
           <form onSubmit={handleEmailAuth} className="space-y-4">
             <div>
               <label
@@ -1030,6 +1357,48 @@ const PortalLogin: React.FC = () => {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+
+              {/* Forgot Password Toggle directly beneath password input on Sign In */}
+              {authMode === 'signin' && (
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotPassword((prev) => !prev);
+                      setResetEmail((prev) => prev || email.trim());
+                      setResetError(null);
+                      setResetSent(false);
+                    }}
+                    className="text-xs text-neutral-400 hover:text-white underline underline-offset-4 transition-colors"
+                  >
+                    {showForgotPassword ? 'Close password reset' : 'Forgot password?'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Optional Access / Club Code on Both Sign In and Create Account */}
+            <div>
+              <label
+                htmlFor="portal-auth-access-code"
+                className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+              >
+                Access / Club Code (Optional)
+              </label>
+              <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+                <ShieldCheck className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                <input
+                  id="portal-auth-access-code"
+                  type="text"
+                  value={authAccessCode}
+                  onChange={(e) => setAuthAccessCode(e.target.value.toUpperCase())}
+                  placeholder={`e.g. ${PRG_CAMP_ACCESS_CODE}`}
+                  className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-neutral-600 outline-none"
+                />
+              </div>
+              <p className="text-[11px] text-neutral-500 mt-1.5 leading-relaxed">
+                Have a school, camp, or club code? Enter it here to go straight to your team portal. Leave blank for the standard Apex Athlete Portal.
+              </p>
             </div>
 
             <button
@@ -1050,6 +1419,59 @@ const PortalLogin: React.FC = () => {
               )}
             </button>
           </form>
+
+          {/* Inline Password Reset Form */}
+          {authMode === 'signin' && showForgotPassword && (
+            <div className="mt-5 p-4 rounded-2xl bg-black border border-neutral-800 space-y-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-white">
+                  Reset Your Password
+                </p>
+                <p className="text-[11px] text-neutral-400 mt-0.5">
+                  Enter your account email and we will send you a secure reset link.
+                </p>
+              </div>
+
+              {resetError && (
+                <div className="p-3 rounded-xl bg-red-950/50 border border-red-800/70 flex items-start gap-2.5 text-xs text-red-100">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{resetError}</span>
+                </div>
+              )}
+
+              {resetSent ? (
+                <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-700 flex items-start gap-2.5 text-xs text-neutral-200">
+                  <CheckCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                  <span>Check your inbox and spam folder for a password reset link.</span>
+                </div>
+              ) : (
+                <form onSubmit={handleForgotPasswordSubmit} className="space-y-3">
+                  <input
+                    type="email"
+                    required
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    placeholder="athlete@example.com"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                  />
+                  <button
+                    type="submit"
+                    disabled={resetBusy || !isSupabaseConfigured}
+                    className="w-full py-2.5 px-4 rounded-xl bg-white text-black font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-neutral-200 transition-colors disabled:opacity-50"
+                  >
+                    {resetBusy ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Sending Reset Link...</span>
+                      </>
+                    ) : (
+                      <span>Send Reset Link</span>
+                    )}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Legacy Coach-Issued Passcode / PIN Section */}
           <div className="mt-6 pt-5 border-t border-neutral-800">
@@ -1103,33 +1525,20 @@ const PortalLogin: React.FC = () => {
             )}
           </div>
 
-          {/* Dedicated PRG Cohort Link & Legal Links */}
-          <div className="mt-6 pt-5 border-t border-neutral-800 space-y-3">
-            <div className="flex items-center justify-between gap-2 text-xs text-neutral-400">
-              <span>PRG HP Camp cohort?</span>
-              <Link
-                to="/prg"
-                className="inline-flex items-center gap-1 text-white font-semibold hover:underline underline-offset-4"
-              >
-                <span>Open PRG Portal</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            <div className="flex items-center justify-between text-[10px] text-neutral-500 font-mono uppercase tracking-wider">
-              <Link
-                to="/privacy"
-                className="hover:text-white transition-colors underline underline-offset-4"
-              >
-                POPIA &amp; Privacy
-              </Link>
-              <a
-                href="mailto:performance@apexsports.co.za?subject=Athlete%20Portal%20Support"
-                className="hover:text-neutral-300 transition-colors"
-              >
-                Support
-              </a>
-            </div>
+          {/* Legal & Support Links */}
+          <div className="mt-6 pt-5 border-t border-neutral-800 flex items-center justify-between text-[10px] text-neutral-500 font-mono uppercase tracking-wider">
+            <Link
+              to="/privacy"
+              className="hover:text-white transition-colors underline underline-offset-4"
+            >
+              POPIA &amp; Privacy
+            </Link>
+            <a
+              href="mailto:performance@apexsports.co.za?subject=Athlete%20Portal%20Support"
+              className="hover:text-neutral-300 transition-colors"
+            >
+              Support
+            </a>
           </div>
         </div>
       </div>

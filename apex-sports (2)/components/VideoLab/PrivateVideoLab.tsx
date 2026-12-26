@@ -611,12 +611,10 @@ const PrivateVideoLab: React.FC<PrivateVideoLabProps> = ({
         <Lock className={`w-8 h-8 mx-auto ${prgTheme ? 'text-[#ceb888]' : 'text-neutral-400'}`} />
         <h3 className="text-lg font-bold text-white">Sign In Required for Private Video Lab</h3>
         <p className="text-sm text-slate-300 max-w-md mx-auto">
-          {prgTheme
-            ? 'Sign in via the PRG HP Camp Portal to upload and play back encrypted private biomechanics videos across devices.'
-            : 'Sign in via the Athlete Portal to upload and play back encrypted private biomechanics videos across devices.'}
+          Sign in via the Apex Athlete Portal to upload and play back encrypted private biomechanics videos across devices.
         </p>
         <Link
-          to={prgTheme ? '/prg' : '/portal'}
+          to="/portal"
           className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold uppercase tracking-wider ${
             prgTheme
               ? 'bg-[#800000] text-[#ceb888] border border-[#ceb888]/40 hover:bg-[#9b1c1c]'

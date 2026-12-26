@@ -165,6 +165,7 @@ export interface AthleteProfile {
 }
 
 export const PRG_CAMP_ACCESS_CODE = 'PRG-HP26' as const;
+export const PENDING_ACCESS_CODE_STORAGE_KEY = 'apex_pending_access_code' as const;
 
 const COACH_ADMIN_EMAILS = new Set([
   'admin@apexsports.co.za',
@@ -318,7 +319,7 @@ export const validateAccessCode = async (
         accessTier: 'standard',
         error: requirePrg
           ? `Access code "${normalizedCode}" is not active. Please check your PRG HP Camp code.`
-          : `Invalid or inactive access code "${normalizedCode}". Check your club/camp code or leave it blank for standard Athlete Portal access.`,
+          : 'Code not recognized. Leave blank to enter the standard Apex Portal.',
       };
     }
 

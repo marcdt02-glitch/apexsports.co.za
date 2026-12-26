@@ -25,11 +25,13 @@ import { AdminDashboard } from './pages/Portal/AdminDashboard';
 import { ApexAgent } from './components/ApexAI/ApexAgent';
 import PrgPortal from './pages/PrgPortal';
 import Privacy from './pages/Privacy';
+import UpdatePassword from './pages/UpdatePassword';
 import {
   supabase,
   isSupabaseConfigured,
   AthleteProfile,
   getPostAuthDestination,
+  PENDING_ACCESS_CODE_STORAGE_KEY,
 } from './lib/supabase';
 import { profileNeedsPopiaConsent } from './components/PopiaConsentFields';
 
@@ -55,7 +57,9 @@ const OAuthCallbackRouter: React.FC = () => {
 
     const searchParams = new URLSearchParams(location.search);
     const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const isRecoveryCallback = hashParams.get('type') === 'recovery';
     const hasOAuthCallback =
+      isRecoveryCallback ||
       searchParams.has('code') ||
       hashParams.has('access_token') ||
       hashParams.get('type') === 'signup' ||
@@ -63,10 +67,27 @@ const OAuthCallbackRouter: React.FC = () => {
 
     if (!hasOAuthCallback) return;
 
+    if (isRecoveryCallback) {
+      navigate(`/update-password${location.hash}`, { replace: true });
+      return;
+    }
+
     let active = true;
 
     const routeUser = async (userId: string) => {
       try {
+        // If a Google OAuth user entered an optional Access/Club Code before redirecting, let /portal validate & persist it
+        let hasPendingCode = false;
+        try {
+          hasPendingCode = Boolean(sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY)?.trim());
+        } catch {
+          hasPendingCode = false;
+        }
+        if (hasPendingCode) {
+          navigate('/portal', { replace: true });
+          return;
+        }
+
         const { data } = await supabase
           .from('profiles')
           .select('*')
@@ -125,8 +146,9 @@ const InnerLayout: React.FC = () => {
   // Hide Navbar/Footer on Dashboard routes (e.g. /portal/123, /portal/team) and the PRG HP Camp Portal (/prg)
   const isDashboard = /^\/portal\/.+/.test(location.pathname);
   const isPrgPortal = location.pathname === '/prg' || location.pathname.startsWith('/prg/');
-  const isMinimalPrivacy = location.pathname === '/privacy';
-  const hideChrome = isDashboard || isPrgPortal || isMinimalPrivacy;
+  const isMinimalUtility =
+    location.pathname === '/privacy' || location.pathname === '/update-password';
+  const hideChrome = isDashboard || isPrgPortal || isMinimalUtility;
 
   return (
     <div className="flex flex-col min-h-screen bg-transparent text-white font-sans antialiased selection:bg-white selection:text-black">
@@ -152,6 +174,7 @@ const InnerLayout: React.FC = () => {
           <Route path="/prg" element={<ErrorBoundary><PrgPortal /></ErrorBoundary>} />
           <Route path="/login" element={<PortalLogin />} />
           <Route path="/portal" element={<PortalLogin />} />
+          <Route path="/update-password" element={<UpdatePassword />} />
           <Route path="/portal/team" element={<ErrorBoundary><TeamDashboard /></ErrorBoundary>} />
           <Route path="/portal/:athleteId" element={<ErrorBoundary><AthleteDashboard /></ErrorBoundary>} />
           <Route path="/admin-upload" element={<AdminUpload />} />
@@ -159,7 +182,7 @@ const InnerLayout: React.FC = () => {
         </Routes>
       </main>
       {!hideChrome && <Footer />}
-      {!isPrgPortal && !isMinimalPrivacy && <ApexAgent />}
+      {!isPrgPortal && !isMinimalUtility && <ApexAgent />}
     </div>
   );
 };
