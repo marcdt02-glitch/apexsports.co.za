@@ -30,6 +30,8 @@ import {
   isHockeyGoalkeeper,
   getSportPositionPlaceholder,
   getAssessmentPresetsForSport,
+  validateAccessCode,
+  isPrgProfile,
 } from '../lib/supabase';
 import { useData } from '../context/DataContext';
 import { ApexLogo } from '../components/ApexLogo';
@@ -374,56 +376,16 @@ const PrgPortal: React.FC = () => {
 
     setOnboardingBusy(true);
     try {
-      let validatedAccessCode: string | null = null;
-      let resolvedCohortCode: string | null = null;
-      let resolvedTier = 'standard';
-
-      if (normalizedCode) {
-        // Prefer public.access_codes; fall back to public.cohorts if the new lookup table is not yet migrated
-        const { data: accessCodeRow, error: accessCodeError } = await supabase
-          .from('access_codes')
-          .select('code, cohort_code, access_tier, is_active')
-          .eq('code', normalizedCode)
-          .eq('is_active', true)
-          .maybeSingle();
-
-        const missingAccessCodesTable =
-          accessCodeError &&
-          (accessCodeError.code === '42P01' ||
-            accessCodeError.code === 'PGRST205' ||
-            /access_codes/i.test(accessCodeError.message || ''));
-
-        if (accessCodeRow) {
-          validatedAccessCode = accessCodeRow.code;
-          resolvedCohortCode = accessCodeRow.cohort_code || accessCodeRow.code;
-          resolvedTier = accessCodeRow.access_tier || 'pilot';
-        } else if (!accessCodeError || missingAccessCodesTable) {
-          const { data: cohort, error: cohortError } = await supabase
-            .from('cohorts')
-            .select('code, is_active')
-            .eq('code', normalizedCode)
-            .eq('is_active', true)
-            .maybeSingle();
-
-          if (cohortError) {
-            throw new Error(cohortError.message || 'Unable to verify access code.');
-          }
-
-          if (!cohort) {
-            setOnboardingError(
-              `Invalid or inactive access code "${normalizedCode}". Check your club/camp code or leave it blank for standard Lab access.`
-            );
-            setOnboardingBusy(false);
-            return;
-          }
-
-          validatedAccessCode = cohort.code;
-          resolvedCohortCode = cohort.code;
-          resolvedTier = 'pilot';
-        } else {
-          throw new Error(accessCodeError.message || 'Unable to verify access code.');
-        }
+      const codeCheck = await validateAccessCode(normalizedCode);
+      if (!codeCheck.valid) {
+        setOnboardingError(codeCheck.error || 'Invalid access code.');
+        setOnboardingBusy(false);
+        return;
       }
+
+      const validatedAccessCode = codeCheck.accessCode;
+      const resolvedCohortCode = codeCheck.cohortCode;
+      const resolvedTier = codeCheck.accessTier;
 
       const basePayload = {
         id: session.user.id,
@@ -1232,7 +1194,7 @@ const PrgPortal: React.FC = () => {
     profile.email ||
     'Athlete';
   const resolvedCode = (profile.access_code || profile.cohort_code || '').trim();
-  const isPrgCohort = /^PRG/i.test(resolvedCode);
+  const isPrgCohort = isPrgProfile(profile);
   const resolvedSport = profile.primary_sport || (isPrgCohort ? 'Field Hockey' : 'General Performance');
   const resolvedRole = profile.position_role || profile.position || '';
   const gkEligible = isHockeyGoalkeeper(profile);

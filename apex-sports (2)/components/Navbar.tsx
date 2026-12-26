@@ -84,7 +84,7 @@ const Navbar: React.FC = () => {
 
                         {/* Single Clean Portal Link */}
                         <Link
-                            to="/prg"
+                            to="/portal"
                             className="px-4 py-2 rounded-full inline-flex items-center gap-2 bg-white text-black hover:bg-neutral-200 text-xs font-bold uppercase tracking-wider transition-colors"
                         >
                             <LogIn className="w-3.5 h-3.5" />
@@ -114,7 +114,7 @@ const Navbar: React.FC = () => {
 
                         <div className="mt-4 pt-4 border-t border-neutral-800">
                             <Link
-                                to="/prg"
+                                to="/portal"
                                 onClick={() => setIsOpen(false)}
                                 className="w-full bg-white text-black hover:bg-neutral-200 px-4 py-3 rounded-xl font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
                             >

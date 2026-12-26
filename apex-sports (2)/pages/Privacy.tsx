@@ -9,7 +9,7 @@ const Privacy: React.FC = () => {
       {/* Minimal Monochrome Header */}
       <header className="border-b border-neutral-800 bg-black/95 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
-          <Link to="/prg" className="inline-flex items-center gap-2.5 text-neutral-300 hover:text-white transition-colors text-xs font-mono uppercase tracking-widest">
+          <Link to="/portal" className="inline-flex items-center gap-2.5 text-neutral-300 hover:text-white transition-colors text-xs font-mono uppercase tracking-widest">
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Portal</span>
           </Link>

@@ -163,6 +163,120 @@ export interface AthleteProfile {
   created_at?: string;
 }
 
+export const isPrgCohortCode = (code?: string | null): boolean => {
+  if (!code) return false;
+  return /^PRG/i.test(code.trim());
+};
+
+export const isPrgProfile = (
+  profile?: Partial<Pick<AthleteProfile, 'access_code' | 'cohort_code'>> | null
+): boolean => {
+  if (!profile) return false;
+  return isPrgCohortCode(profile.access_code) || isPrgCohortCode(profile.cohort_code);
+};
+
+export const getPostAuthDestination = (
+  profile: Pick<AthleteProfile, 'id' | 'access_code' | 'cohort_code'>,
+  options?: { signedInFromPrg?: boolean }
+): string => {
+  if (options?.signedInFromPrg || isPrgProfile(profile)) {
+    return '/prg';
+  }
+  return `/portal/${profile.id}`;
+};
+
+export interface AccessCodeValidationResult {
+  valid: boolean;
+  accessCode: string | null;
+  cohortCode: string | null;
+  accessTier: string;
+  error: string | null;
+}
+
+export const validateAccessCode = async (
+  rawCode: string
+): Promise<AccessCodeValidationResult> => {
+  const normalizedCode = rawCode.trim().toUpperCase();
+  if (!normalizedCode) {
+    return {
+      valid: true,
+      accessCode: null,
+      cohortCode: null,
+      accessTier: 'standard',
+      error: null,
+    };
+  }
+
+  // Prefer public.access_codes; fall back to public.cohorts if the new lookup table is not yet migrated
+  const { data: accessCodeRow, error: accessCodeError } = await supabase
+    .from('access_codes')
+    .select('code, cohort_code, access_tier, is_active')
+    .eq('code', normalizedCode)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  const missingAccessCodesTable =
+    accessCodeError &&
+    (accessCodeError.code === '42P01' ||
+      accessCodeError.code === 'PGRST205' ||
+      /access_codes/i.test(accessCodeError.message || ''));
+
+  if (accessCodeRow) {
+    return {
+      valid: true,
+      accessCode: accessCodeRow.code,
+      cohortCode: accessCodeRow.cohort_code || accessCodeRow.code,
+      accessTier: accessCodeRow.access_tier || 'pilot',
+      error: null,
+    };
+  }
+
+  if (!accessCodeError || missingAccessCodesTable) {
+    const { data: cohort, error: cohortError } = await supabase
+      .from('cohorts')
+      .select('code, is_active')
+      .eq('code', normalizedCode)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (cohortError) {
+      return {
+        valid: false,
+        accessCode: null,
+        cohortCode: null,
+        accessTier: 'standard',
+        error: cohortError.message || 'Unable to verify access code.',
+      };
+    }
+
+    if (!cohort) {
+      return {
+        valid: false,
+        accessCode: null,
+        cohortCode: null,
+        accessTier: 'standard',
+        error: `Invalid or inactive access code "${normalizedCode}". Check your club/camp code or leave it blank for standard Athlete Portal access.`,
+      };
+    }
+
+    return {
+      valid: true,
+      accessCode: cohort.code,
+      cohortCode: cohort.code,
+      accessTier: 'pilot',
+      error: null,
+    };
+  }
+
+  return {
+    valid: false,
+    accessCode: null,
+    cohortCode: null,
+    accessTier: 'standard',
+    error: accessCodeError.message || 'Unable to verify access code.',
+  };
+};
+
 export const isHockeyGoalkeeper = (
   profile?: Partial<Pick<AthleteProfile, 'primary_sport' | 'position_role' | 'position'>> | null
 ): boolean => {

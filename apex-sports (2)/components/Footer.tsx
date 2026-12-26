@@ -18,7 +18,7 @@ const Footer: React.FC = () => {
               Biomechanics, objective strength profiling, remote S&amp;C on BridgeAthletic, and sports psychology for athletes and academies.
             </p>
             <Link
-              to="/prg"
+              to="/portal"
               className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs uppercase tracking-wider hover:bg-neutral-200 transition-colors"
             >
               <LogIn className="w-3.5 h-3.5" />
