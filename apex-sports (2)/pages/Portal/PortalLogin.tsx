@@ -52,6 +52,8 @@ import {
 const ACCESS_DENIED_CODE_MSG =
   'Access denied: this code is not associated with your account.';
 
+const OWNER_SUPER_ADMIN_EMAIL = 'marc@apexsports.co.za';
+
 const GoogleMark: React.FC = () => (
   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
     <path
@@ -88,6 +90,29 @@ const writeStoredPendingCode = (rawCode: string): string => {
   return normalized;
 };
 
+const extractNamesFromUser = (user: User): { first: string; last: string } => {
+  const meta = user.user_metadata || {};
+  let first = String(meta.first_name || meta.given_name || '').trim();
+  let last = String(meta.last_name || meta.family_name || '').trim();
+
+  if ((!first || !last) && meta.full_name) {
+    const parts = String(meta.full_name).trim().split(/\s+/);
+    if (!first && parts.length > 0) first = parts[0];
+    if (!last && parts.length > 1) last = parts.slice(1).join(' ');
+  }
+
+  return { first, last };
+};
+
+const isLoginSuperAdmin = (
+  loadedProfile: AthleteProfile | null,
+  user: User
+): boolean => {
+  if (isSuperAdminUser(loadedProfile)) return true;
+  const email = (loadedProfile?.email || user.email || '').trim().toLowerCase();
+  return email === OWNER_SUPER_ADMIN_EMAIL;
+};
+
 const PortalLogin: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -104,6 +129,8 @@ const PortalLogin: React.FC = () => {
 
   // Unified Login / Sign-Up Form State
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [signupFirstName, setSignupFirstName] = useState('');
+  const [signupLastName, setSignupLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authAccessCode, setAuthAccessCode] = useState('');
@@ -152,18 +179,9 @@ const PortalLogin: React.FC = () => {
   }, [location.search]);
 
   const prefillNamesFromUser = useCallback((user: User) => {
-    const meta = user.user_metadata || {};
-    if (meta.given_name) {
-      setFirstName((prev) => prev || String(meta.given_name));
-    }
-    if (meta.family_name) {
-      setLastName((prev) => prev || String(meta.family_name));
-    }
-    if (!meta.given_name && meta.full_name) {
-      const parts = String(meta.full_name).trim().split(/\s+/);
-      if (parts.length > 0) setFirstName((prev) => prev || parts[0]);
-      if (parts.length > 1) setLastName((prev) => prev || parts.slice(1).join(' '));
-    }
+    const { first, last } = extractNamesFromUser(user);
+    if (first) setFirstName((prev) => prev || first);
+    if (last) setLastName((prev) => prev || last);
   }, []);
 
   const routeByTeamAndProfile = useCallback(
@@ -182,7 +200,6 @@ const PortalLogin: React.FC = () => {
         return;
       }
 
-      // Super admin without a specific team code -> /coach (all teams)
       if (isSuperAdminUser(resolvedProfile)) {
         writeActiveTeamSession(null);
         setRedirecting(true);
@@ -207,6 +224,52 @@ const PortalLogin: React.FC = () => {
     setRedirecting(false);
     setAuthError(message);
   }, []);
+
+  // Ensure first_name and last_name from Sign-Up metadata are immediately persisted to public.profiles
+  const syncSignupNamesToProfile = useCallback(
+    async (
+      user: User,
+      existingProfile: AthleteProfile | null,
+      code: string,
+      role: 'athlete' | 'coach'
+    ): Promise<AthleteProfile | null> => {
+      const { first, last } = extractNamesFromUser(user);
+      const cleanFirst = first || existingProfile?.first_name || '';
+      const cleanLast = last || existingProfile?.last_name || '';
+
+      if (!cleanFirst && !cleanLast && existingProfile) {
+        return existingProfile;
+      }
+
+      const payload: Record<string, unknown> = {
+        id: user.id,
+        email: user.email ?? existingProfile?.email ?? '',
+        first_name: cleanFirst || null,
+        last_name: cleanLast || null,
+        access_code: code || existingProfile?.access_code || null,
+        cohort_code: code || existingProfile?.cohort_code || null,
+        access_tier: existingProfile?.access_tier || (code ? 'pilot' : 'standard'),
+        role:
+          existingProfile?.is_super_admin
+            ? existingProfile.role || 'admin'
+            : role,
+      };
+
+      const { data: upserted, error: upsertError } = await supabase
+        .from('profiles')
+        .upsert(payload, { onConflict: 'id' })
+        .select('*')
+        .maybeSingle();
+
+      if (upsertError) {
+        console.warn('[PortalLogin] Initial profile name upsert skipped:', upsertError.message);
+        return existingProfile;
+      }
+
+      return (upserted as AthleteProfile | null) || existingProfile;
+    },
+    []
+  );
 
   const handleSignedInUser = useCallback(
     async (user: User) => {
@@ -238,7 +301,7 @@ const PortalLogin: React.FC = () => {
         if (error) throw error;
 
         const loadedProfile = (data as AthleteProfile | null) || null;
-        const superAdmin = isSuperAdminUser(loadedProfile, user);
+        const superAdmin = isLoginSuperAdmin(loadedProfile, user);
         const isFirstTimeUser = !loadedProfile;
         const effectiveIntent: 'signin' | 'signup' =
           storedIntent || (isFirstTimeUser && metaIntent === 'signup' ? 'signup' : 'signin');
@@ -252,28 +315,26 @@ const PortalLogin: React.FC = () => {
           existingActiveTeam?.code ||
           '';
 
-        // --- SUPER ADMIN FLOW ---
-        if (superAdmin) {
+        // --- SUPER ADMIN SIGN-IN CHECK FIRST (bypasses code requirement for super admins / marc@apexsports.co.za) ---
+        if (superAdmin && effectiveIntent !== 'signup') {
           if (submittedCode) {
             const verifyRes = await verifyUserTeamCode(submittedCode);
-            if (verifyRes.error || !verifyRes.data) {
-              await rejectAndSignOut(ACCESS_DENIED_CODE_MSG);
-              return;
+            if (!verifyRes.error && verifyRes.data) {
+              writeActiveTeamSession({ ...verifyRes.data, code: submittedCode });
+              setVerifiedTeam(verifyRes.data);
+              setVerifiedCode(submittedCode);
+              if (loadedProfile) {
+                setProfile(loadedProfile);
+                routeByTeamAndProfile(loadedProfile, verifyRes.data);
+                return;
+              }
             }
-            writeActiveTeamSession({ ...verifyRes.data, code: submittedCode });
-            setVerifiedTeam(verifyRes.data);
-            setVerifiedCode(submittedCode);
-            if (loadedProfile) {
-              setProfile(loadedProfile);
-              routeByTeamAndProfile(loadedProfile, verifyRes.data);
-              return;
-            }
-          } else {
-            writeActiveTeamSession(null);
-            setRedirecting(true);
-            navigate('/coach', { replace: true });
-            return;
           }
+
+          writeActiveTeamSession(null);
+          setRedirecting(true);
+          navigate('/coach', { replace: true });
+          return;
         }
 
         // --- SIGN-UP / FIRST-TIME CODE REDEMPTION ---
@@ -298,23 +359,38 @@ const PortalLogin: React.FC = () => {
           setVerifiedTeam(redeemRes.data);
           setVerifiedCode(submittedCode);
 
-          if (!loadedProfile) {
-            setProfile(null);
-            prefillNamesFromUser(user);
+          // Persist First Name + Last Name to public.profiles right away
+          const syncedProfile = await syncSignupNamesToProfile(
+            user,
+            loadedProfile,
+            submittedCode,
+            redeemRes.data.role
+          );
+
+          prefillNamesFromUser(user);
+
+          if (redeemRes.data.role === 'coach') {
+            if (syncedProfile) {
+              setProfile(syncedProfile);
+              routeByTeamAndProfile(syncedProfile, redeemRes.data);
+              return;
+            }
+            setRedirecting(true);
+            navigate('/coach', { replace: true });
             return;
           }
 
-          setProfile(loadedProfile);
-          if (!profileNeedsPopiaConsent(loadedProfile)) {
-            routeByTeamAndProfile(loadedProfile, redeemRes.data);
-          } else {
-            setAge(loadedProfile.age != null ? String(loadedProfile.age) : '');
-            setPopiaConsent(Boolean(loadedProfile.popia_consent));
-            setVideoAnalysisConsent(Boolean(loadedProfile.video_analysis_consent));
-            setGuardianName(loadedProfile.guardian_name || '');
-            setParentEmail(loadedProfile.parent_email || '');
-            setGuardianConsent(Boolean(loadedProfile.guardian_consent));
+          // If athlete still needs age/sport/POPIA onboarding, show the full onboarding step pre-filled with their name
+          if (!syncedProfile || !syncedProfile.age || profileNeedsPopiaConsent(syncedProfile)) {
+            if (syncedProfile?.first_name) setFirstName(syncedProfile.first_name);
+            if (syncedProfile?.last_name) setLastName(syncedProfile.last_name);
+            if (syncedProfile?.age != null) setAge(String(syncedProfile.age));
+            setProfile(null);
+            return;
           }
+
+          setProfile(syncedProfile);
+          routeByTeamAndProfile(syncedProfile, redeemRes.data);
           return;
         }
 
@@ -335,6 +411,22 @@ const PortalLogin: React.FC = () => {
         setVerifiedCode(submittedCode);
 
         if (!loadedProfile) {
+          const syncedProfile = await syncSignupNamesToProfile(
+            user,
+            null,
+            submittedCode,
+            verifyRes.data.role
+          );
+          if (verifyRes.data.role === 'coach') {
+            if (syncedProfile) {
+              setProfile(syncedProfile);
+              routeByTeamAndProfile(syncedProfile, verifyRes.data);
+              return;
+            }
+            setRedirecting(true);
+            navigate('/coach', { replace: true });
+            return;
+          }
           setProfile(null);
           prefillNamesFromUser(user);
           return;
@@ -365,7 +457,13 @@ const PortalLogin: React.FC = () => {
         setProfileLoading(false);
       }
     },
-    [navigate, prefillNamesFromUser, rejectAndSignOut, routeByTeamAndProfile]
+    [
+      navigate,
+      prefillNamesFromUser,
+      rejectAndSignOut,
+      routeByTeamAndProfile,
+      syncSignupNamesToProfile,
+    ]
   );
 
   // Surface any OAuth error params in the callback URL
@@ -446,7 +544,7 @@ const PortalLogin: React.FC = () => {
 
     const normalizedCode = authAccessCode.trim().toUpperCase();
     if (authMode === 'signup' && !normalizedCode) {
-      setAuthError('Please enter your Team / Access Code before creating an account.');
+      setAuthError('Please enter your Team / Access Code below before creating an account.');
       return;
     }
 
@@ -478,7 +576,14 @@ const PortalLogin: React.FC = () => {
     setAuthNotice(null);
 
     const trimmedEmail = email.trim();
+    const cleanFirst = signupFirstName.trim();
+    const cleanLast = signupLastName.trim();
     const normalizedCode = authAccessCode.trim().toUpperCase();
+
+    if (authMode === 'signup' && (!cleanFirst || !cleanLast)) {
+      setAuthError('Please enter both your First Name and Last Name.');
+      return;
+    }
 
     if (!trimmedEmail || !password) {
       setAuthError('Please enter both your email and password.');
@@ -509,12 +614,20 @@ const PortalLogin: React.FC = () => {
         });
         if (error) throw error;
       } else {
+        setFirstName(cleanFirst);
+        setLastName(cleanLast);
+
         const { data, error } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
           options: {
             emailRedirectTo: `${window.location.origin}${returnPath}?code=${encodeURIComponent(normalizedCode)}`,
             data: {
+              first_name: cleanFirst,
+              last_name: cleanLast,
+              given_name: cleanFirst,
+              family_name: cleanLast,
+              full_name: `${cleanFirst} ${cleanLast}`.trim(),
               pending_access_code: normalizedCode,
               pending_auth_intent: 'signup',
             },
@@ -668,29 +781,29 @@ const PortalLogin: React.FC = () => {
         role: assignedRole,
       };
 
-      let { data: createdProfile, error: insertError } = await supabase
+      let { data: createdProfile, error: upsertError } = await supabase
         .from('profiles')
-        .insert(extendedPayload)
+        .upsert(extendedPayload, { onConflict: 'id' })
         .select()
         .single();
 
       const missingNewProfileColumns =
-        insertError &&
-        (insertError.code === '42703' ||
-          insertError.code === 'PGRST204' ||
-          /primary_sport|position_role|access_code|role/i.test(insertError.message || ''));
+        upsertError &&
+        (upsertError.code === '42703' ||
+          upsertError.code === 'PGRST204' ||
+          /primary_sport|position_role|access_code|role/i.test(upsertError.message || ''));
 
       if (missingNewProfileColumns) {
         const retry = await supabase
           .from('profiles')
-          .insert(basePayload)
+          .upsert(basePayload, { onConflict: 'id' })
           .select()
           .single();
         createdProfile = retry.data;
-        insertError = retry.error;
+        upsertError = retry.error;
       }
 
-      if (insertError) throw insertError;
+      if (upsertError) throw upsertError;
 
       const hydratedProfile: AthleteProfile = {
         ...(createdProfile as AthleteProfile),
@@ -767,16 +880,30 @@ const PortalLogin: React.FC = () => {
     await signOutAndClearApexCache();
     setEmail('');
     setPassword('');
+    setSignupFirstName('');
+    setSignupLastName('');
     setAuthError(null);
     setAuthNotice(null);
   };
 
+  // Shared ambient background layer from original heavy-aesthetic PortalLogin
+  const AmbientBackdrop = (
+    <div className="absolute inset-0 z-0 pointer-events-none">
+      <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-neutral-900/50 rounded-full blur-[120px] -translate-x-1/2 -translate-y-1/2" />
+      <div className="absolute bottom-0 right-0 w-[500px] h-[500px] bg-white/[0.04] rounded-full blur-[120px] translate-x-1/2 translate-y-1/2" />
+      <div className="absolute inset-0 bg-[url('/grid-pattern.svg')] opacity-10" />
+    </div>
+  );
+
   // --- STATE 1: Initializing / Redirecting ---
   if (authLoading || (session && profileLoading) || redirecting) {
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 pt-24">
-        <div className="flex flex-col items-center gap-4">
-          <img src="/images/logo.png" alt="Apex Sports Logo" className="w-14 h-14 object-contain" />
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 pt-24 relative overflow-hidden">
+        {AmbientBackdrop}
+        <div className="flex flex-col items-center gap-4 relative z-10">
+          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-white/10 to-white/[0.02] border border-white/10">
+            <img src="/images/logo.png" alt="Apex Sports Logo" className="w-12 h-12 object-contain" />
+          </div>
           <div className="w-6 h-6 border-2 border-neutral-700 border-t-white rounded-full animate-spin" />
           <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-neutral-400">
             {redirecting ? 'Opening Your Portal...' : 'Verifying Team Access...'}
@@ -799,14 +926,15 @@ const PortalLogin: React.FC = () => {
     const consentValid = isPopiaConsentValid(consentState, { requireAge: true });
 
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 pt-28 pb-16">
-        <div className="w-full max-w-md">
+      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 pt-28 pb-16 relative overflow-hidden">
+        {AmbientBackdrop}
+        <div className="w-full max-w-md relative z-10">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3 min-w-0">
               <img src="/images/logo.png" alt="Apex Sports" className="w-9 h-9 object-contain shrink-0" />
               <div className="min-w-0">
                 <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-neutral-400">
-                  {verifiedTeam ? verifiedTeam.team_name : 'Apex Athlete Portal'}
+                  {verifiedTeam?.team_name || 'Apex Athlete Portal'}
                 </p>
                 <p className="text-xs text-neutral-300 truncate">{session.user.email}</p>
               </div>
@@ -821,19 +949,19 @@ const PortalLogin: React.FC = () => {
             </button>
           </div>
 
-          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+          <div className="bg-black/50 backdrop-blur-2xl border border-white/10 rounded-3xl p-6 sm:p-8 shadow-[0_0_50px_rgba(0,0,0,0.6)]">
             <div className="mb-6">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-[10px] font-mono uppercase tracking-widest text-neutral-300 mb-3">
                 <UserIcon className="w-3 h-3" />
-                {verifiedTeam
-                  ? `${verifiedTeam.team_name} · ${verifiedTeam.role}`
-                  : 'Profile Setup'}
+                {verifiedTeam?.role === 'coach' ? 'Coach Setup' : 'Athlete Setup'}
               </div>
               <h1 className="text-2xl font-black tracking-tight text-white">
                 Complete Your Profile
               </h1>
               <p className="text-sm text-neutral-400 mt-1">
-                Team code verified. Add your details to enter your portal.
+                {verifiedTeam
+                  ? `You have joined ${verifiedTeam.team_name}. Complete your details to enter your portal.`
+                  : 'Complete your sport profile to unlock your Athlete Portal.'}
               </p>
             </div>
 
@@ -860,7 +988,7 @@ const PortalLogin: React.FC = () => {
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="First name"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-neutral-950/80 border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                   />
                 </div>
                 <div>
@@ -877,7 +1005,7 @@ const PortalLogin: React.FC = () => {
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Last name"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-neutral-950/80 border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                   />
                 </div>
               </div>
@@ -900,7 +1028,7 @@ const PortalLogin: React.FC = () => {
                     value={age}
                     onChange={(e) => setAge(e.target.value)}
                     placeholder="18"
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-neutral-950/80 border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -915,7 +1043,7 @@ const PortalLogin: React.FC = () => {
                     required
                     value={primarySport}
                     onChange={(e) => setPrimarySport(e.target.value as PrimarySport)}
-                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white outline-none focus:border-white transition-colors"
+                    className="w-full bg-neutral-950/80 border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white outline-none focus:border-white transition-colors"
                   >
                     {PRIMARY_SPORT_OPTIONS.map((sportOption) => (
                       <option key={sportOption} value={sportOption} className="bg-black text-white">
@@ -940,7 +1068,7 @@ const PortalLogin: React.FC = () => {
                   value={position}
                   onChange={(e) => setPosition(e.target.value)}
                   placeholder={getSportPositionPlaceholder(primarySport)}
-                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                  className="w-full bg-neutral-950/80 border border-neutral-800 rounded-xl px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                 />
               </div>
 
@@ -1003,14 +1131,15 @@ const PortalLogin: React.FC = () => {
     const consentValid = isPopiaConsentValid(consentState, { requireAge: true });
 
     return (
-      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 pt-28 pb-16">
-        <div className="w-full max-w-md">
+      <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center px-4 pt-28 pb-16 relative overflow-hidden">
+        {AmbientBackdrop}
+        <div className="w-full max-w-md relative z-10">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3 min-w-0">
               <img src="/images/logo.png" alt="Apex Sports" className="w-9 h-9 object-contain shrink-0" />
               <div className="min-w-0">
                 <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-neutral-400">
-                  {verifiedTeam ? verifiedTeam.team_name : 'Apex Athlete Portal'}
+                  {verifiedTeam?.team_name || 'Apex Athlete Portal'}
                 </p>
                 <p className="text-xs text-neutral-300 truncate">{session.user.email}</p>
               </div>
@@ -1025,7 +1154,7 @@ const PortalLogin: React.FC = () => {
             </button>
           </div>
 
-          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+          <div className="bg-black/50 backdrop-blur-2xl border border-white/10 rounded-3xl p-6 sm:p-8 shadow-[0_0_50px_rgba(0,0,0,0.6)]">
             <div className="mb-5">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-[10px] font-mono uppercase tracking-widest text-neutral-300 mb-3">
                 <ShieldCheck className="w-3 h-3" />
@@ -1035,7 +1164,7 @@ const PortalLogin: React.FC = () => {
                 Confirm Your Consent
               </h1>
               <p className="text-sm text-neutral-400 mt-1">
-                Before entering your portal, please confirm your age and POPIA data consent.
+                Before entering your Athlete Portal, please confirm your age and POPIA data consent.
               </p>
             </div>
 
@@ -1087,28 +1216,30 @@ const PortalLogin: React.FC = () => {
     );
   }
 
-  // --- STATE 4: Unauthenticated Unified Team-Gated Sign In / Create Account ---
+  // --- STATE 4: Restored Heavy-Aesthetic Monochrome Unified Login & Sign-Up ---
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col justify-center items-center pt-32 pb-16 px-4 relative overflow-hidden">
-      <div className="w-full max-w-md relative z-10">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 mb-5">
-            <img src="/images/logo.png" alt="Apex Sports Logo" className="w-12 h-12 object-contain" />
-          </div>
-          <p className="text-[11px] font-mono uppercase tracking-[0.28em] text-neutral-400 mb-2">
-            Apex Sports &middot; Athlete &amp; Coach Portal
-          </p>
-          <h1 className="text-3xl font-black tracking-tight text-white">
-            Portal Sign In
-          </h1>
-          <p className="text-sm text-neutral-400 mt-2">
-            Enter your Team / Access Code to sign in or join your squad portal.
-          </p>
-        </div>
+    <div className="min-h-screen bg-black text-white flex flex-col justify-start md:justify-center items-center pt-32 md:pt-24 pb-16 px-4 relative overflow-hidden">
+      {AmbientBackdrop}
 
-        {/* Auth Card */}
-        <div className="bg-neutral-950 border border-neutral-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+      <div className="w-full max-w-lg relative z-20">
+        {/* Glassmorphic Card */}
+        <div className="bg-black/50 backdrop-blur-2xl border border-white/10 p-6 sm:p-10 rounded-3xl shadow-[0_0_60px_rgba(0,0,0,0.75)]">
+          {/* Branded Header */}
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center p-4 bg-gradient-to-br from-white/10 to-white/[0.02] rounded-2xl border border-white/10 mb-5 shadow-[0_0_30px_rgba(255,255,255,0.06)]">
+              <img src="/images/logo.png" alt="Apex Sports Logo" className="w-12 h-12 object-contain" />
+            </div>
+            <p className="text-[11px] font-mono uppercase tracking-[0.28em] text-neutral-400 mb-2">
+              Apex Sports &middot; High-Performance Gateway
+            </p>
+            <h1 className="text-3xl font-black tracking-tighter text-white">
+              {authMode === 'signin' ? 'Athlete Sign In' : 'Create Account'}
+            </h1>
+            <p className="text-sm text-neutral-400 mt-2">
+              One gateway for your Apex Athlete Dashboard, Video Lab, SPAT, and team portals.
+            </p>
+          </div>
+
           {!isSupabaseConfigured && (
             <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 flex items-start gap-3 text-xs text-neutral-300">
               <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
@@ -1125,21 +1256,58 @@ const PortalLogin: React.FC = () => {
           )}
 
           {authError && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-950/50 border border-red-800/70 flex items-start gap-3">
+            <div className="mb-5 p-4 rounded-xl bg-red-500/10 border border-red-500/30 flex items-start gap-3">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
               <p className="text-xs text-red-100 leading-relaxed">{authError}</p>
             </div>
           )}
 
           {authNotice && (
-            <div className="mb-5 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 flex items-start gap-3">
+            <div className="mb-5 p-4 rounded-xl bg-neutral-900/90 border border-white/15 flex items-start gap-3">
               <CheckCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
               <p className="text-xs text-neutral-200 leading-relaxed">{authNotice}</p>
             </div>
           )}
 
+          {/* Primary Auth Action: Continue with Google */}
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={authBusy || !isSupabaseConfigured}
+            className="w-full py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm flex items-center justify-center gap-3 hover:bg-neutral-200 active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_25px_rgba(255,255,255,0.12)]"
+          >
+            {authBusy ? (
+              <Loader2 className="w-4 h-4 animate-spin text-black" />
+            ) : (
+              <GoogleMark />
+            )}
+            <span>Continue with Google</span>
+          </button>
+
+          {authAccessCode.trim() && (
+            <p className="mt-2.5 text-center text-[11px] font-mono text-neutral-400">
+              Team code{' '}
+              <span className="text-white font-semibold">
+                {authAccessCode.trim().toUpperCase()}
+              </span>{' '}
+              will be verified automatically.
+            </p>
+          )}
+
+          {/* Divider */}
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-white/10" />
+            </div>
+            <div className="relative flex justify-center">
+              <span className="bg-black px-3 text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+                or with email
+              </span>
+            </div>
+          </div>
+
           {/* Sign In / Create Account Switch */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black border border-neutral-800 mb-5">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-950 border border-white/10 mb-5">
             <button
               type="button"
               onClick={() => {
@@ -1147,9 +1315,9 @@ const PortalLogin: React.FC = () => {
                 setAuthError(null);
                 setAuthNotice(null);
               }}
-              className={`py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+              className={`py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
                 authMode === 'signin'
-                  ? 'bg-white text-black'
+                  ? 'bg-white text-black shadow-sm'
                   : 'text-neutral-400 hover:text-white'
               }`}
             >
@@ -1163,9 +1331,9 @@ const PortalLogin: React.FC = () => {
                 setAuthError(null);
                 setAuthNotice(null);
               }}
-              className={`py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+              className={`py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
                 authMode === 'signup'
-                  ? 'bg-white text-black'
+                  ? 'bg-white text-black shadow-sm'
                   : 'text-neutral-400 hover:text-white'
               }`}
             >
@@ -1173,59 +1341,55 @@ const PortalLogin: React.FC = () => {
             </button>
           </div>
 
-          {/* Shared Team / Access Code Input (Applies to both Google OAuth and Email/Password) */}
-          <div className="mb-5">
-            <label
-              htmlFor="portal-team-code"
-              className="block text-[11px] font-mono uppercase tracking-widest text-neutral-300 mb-1.5"
-            >
-              Team / Access Code
-            </label>
-            <div className="relative flex items-center bg-black border border-neutral-700 rounded-xl focus-within:border-white transition-colors">
-              <ShieldCheck className="w-4 h-4 text-neutral-400 ml-3.5 shrink-0" />
-              <input
-                id="portal-team-code"
-                type="text"
-                value={authAccessCode}
-                onChange={(e) => setAuthAccessCode(e.target.value.toUpperCase())}
-                placeholder={`e.g. ${PRG_CAMP_ACCESS_CODE}`}
-                className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-neutral-600 outline-none"
-              />
-            </div>
-            <p className="text-[11px] text-neutral-500 mt-1.5 leading-relaxed">
-              Enter your school, club, or coach access code to unlock your team portal.
-            </p>
-          </div>
-
-          {/* Primary Auth Action: Continue with Google */}
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={authBusy || !isSupabaseConfigured}
-            className="w-full py-3.5 px-4 rounded-xl bg-white text-black font-bold text-sm flex items-center justify-center gap-3 hover:bg-neutral-200 active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {authBusy ? (
-              <Loader2 className="w-4 h-4 animate-spin text-black" />
-            ) : (
-              <GoogleMark />
-            )}
-            <span>Continue with Google</span>
-          </button>
-
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-neutral-800" />
-            </div>
-            <div className="relative flex justify-center">
-              <span className="bg-neutral-950 px-3 text-[11px] font-mono uppercase tracking-widest text-neutral-500">
-                or with email
-              </span>
-            </div>
-          </div>
-
-          {/* Email + Password Form */}
+          {/* Email + Password (+ First/Last Name on Sign-Up) + Team Access Code Form */}
           <form onSubmit={handleEmailAuth} className="space-y-4">
+            {authMode === 'signup' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="portal-signup-first-name"
+                    className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                  >
+                    First Name
+                  </label>
+                  <div className="relative flex items-center bg-neutral-900/70 border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+                    <UserIcon className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                    <input
+                      id="portal-signup-first-name"
+                      type="text"
+                      autoComplete="given-name"
+                      required
+                      value={signupFirstName}
+                      onChange={(e) => setSignupFirstName(e.target.value)}
+                      placeholder="First name"
+                      className="w-full bg-transparent px-3 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="portal-signup-last-name"
+                    className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+                  >
+                    Last Name
+                  </label>
+                  <div className="relative flex items-center bg-neutral-900/70 border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+                    <UserIcon className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                    <input
+                      id="portal-signup-last-name"
+                      type="text"
+                      autoComplete="family-name"
+                      required
+                      value={signupLastName}
+                      onChange={(e) => setSignupLastName(e.target.value)}
+                      placeholder="Last name"
+                      className="w-full bg-transparent px-3 py-3 text-base sm:text-sm text-white placeholder:text-neutral-600 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="portal-email"
@@ -1233,7 +1397,7 @@ const PortalLogin: React.FC = () => {
               >
                 Email
               </label>
-              <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+              <div className="relative flex items-center bg-neutral-900/70 border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
                 <Mail className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
                 <input
                   id="portal-email"
@@ -1255,7 +1419,7 @@ const PortalLogin: React.FC = () => {
               >
                 Password
               </label>
-              <div className="relative flex items-center bg-black border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+              <div className="relative flex items-center bg-neutral-900/70 border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
                 <Lock className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
                 <input
                   id="portal-password"
@@ -1297,10 +1461,39 @@ const PortalLogin: React.FC = () => {
               )}
             </div>
 
+            {/* Team / Access Code layered cleanly below Password */}
+            <div>
+              <label
+                htmlFor="portal-team-code"
+                className="block text-[11px] font-mono uppercase tracking-widest text-neutral-400 mb-1.5"
+              >
+                Team / Access Code{authMode === 'signup' ? ' *' : ''}
+              </label>
+              <div className="relative flex items-center bg-neutral-900/70 border border-neutral-800 rounded-xl focus-within:border-white transition-colors">
+                <ShieldCheck className="w-4 h-4 text-neutral-500 ml-3.5 shrink-0" />
+                <input
+                  id="portal-team-code"
+                  type="text"
+                  required={authMode === 'signup'}
+                  value={authAccessCode}
+                  onChange={(e) => setAuthAccessCode(e.target.value.toUpperCase())}
+                  placeholder={`e.g. ${PRG_CAMP_ACCESS_CODE}`}
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  className="w-full bg-transparent px-3 py-3 text-base sm:text-sm font-mono uppercase tracking-wider text-white placeholder:text-neutral-600 outline-none"
+                />
+              </div>
+              <p className="text-[11px] text-neutral-500 mt-1.5 leading-relaxed">
+                {authMode === 'signup'
+                  ? 'Enter the team or coach code provided by your school, club, or Apex Sports.'
+                  : 'Enter your assigned team or coach code to access your squad portal.'}
+              </p>
+            </div>
+
             <button
               type="submit"
               disabled={authBusy || !isSupabaseConfigured}
-              className="w-full py-3.5 px-4 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-neutral-800 hover:border-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-3.5 px-4 rounded-xl bg-neutral-900 border border-white/20 text-white font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-white hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed group"
             >
               {authBusy ? (
                 <>
@@ -1310,7 +1503,7 @@ const PortalLogin: React.FC = () => {
               ) : (
                 <>
                   <span>{authMode === 'signin' ? 'Sign In with Email' : 'Create Account'}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                 </>
               )}
             </button>
@@ -1318,7 +1511,7 @@ const PortalLogin: React.FC = () => {
 
           {/* Inline Password Reset Form */}
           {authMode === 'signin' && showForgotPassword && (
-            <div className="mt-5 p-4 rounded-2xl bg-black border border-neutral-800 space-y-3">
+            <div className="mt-5 p-4 rounded-2xl bg-neutral-950/90 border border-white/10 space-y-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-white">
                   Reset Your Password
@@ -1348,7 +1541,7 @@ const PortalLogin: React.FC = () => {
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
                     placeholder="athlete@example.com"
-                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                    className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                   />
                   <button
                     type="submit"
@@ -1370,7 +1563,7 @@ const PortalLogin: React.FC = () => {
           )}
 
           {/* Legacy Coach-Issued Passcode / PIN Section */}
-          <div className="mt-6 pt-5 border-t border-neutral-800">
+          <div className="mt-6 pt-5 border-t border-white/10">
             <button
               type="button"
               onClick={() => setShowLegacyPin((prev) => !prev)}
@@ -1400,7 +1593,7 @@ const PortalLogin: React.FC = () => {
                   value={legacyEmail}
                   onChange={(e) => setLegacyEmail(e.target.value)}
                   placeholder="Registered athlete or team email"
-                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                  className="w-full bg-neutral-900/70 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                 />
                 <input
                   type="password"
@@ -1408,7 +1601,7 @@ const PortalLogin: React.FC = () => {
                   value={legacyPin}
                   onChange={(e) => setLegacyPin(e.target.value)}
                   placeholder="Security PIN"
-                  className="w-full bg-black border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
+                  className="w-full bg-neutral-900/70 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-white transition-colors"
                 />
                 <button
                   type="submit"
@@ -1422,7 +1615,7 @@ const PortalLogin: React.FC = () => {
           </div>
 
           {/* Legal & Support Links */}
-          <div className="mt-6 pt-5 border-t border-neutral-800 flex items-center justify-between text-[10px] text-neutral-500 font-mono uppercase tracking-wider">
+          <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-between text-[10px] text-neutral-500 font-mono uppercase tracking-wider">
             <Link
               to="/privacy"
               className="hover:text-white transition-colors underline underline-offset-4"
