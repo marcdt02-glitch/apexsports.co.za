@@ -35,6 +35,7 @@ import {
   hasPrgCampAccess,
   isCoachOrAdmin,
   PRG_CAMP_ACCESS_CODE,
+  readActiveTeamSession,
   signOutAndClearApexCache,
   clearApexCachedStorage,
 } from '../lib/supabase';
@@ -85,6 +86,10 @@ const PrgPortal: React.FC = () => {
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<AthleteProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileChecked, setProfileChecked] = useState(false);
+  const [hasPrgTeamMembership, setHasPrgTeamMembership] = useState<boolean>(
+    () => readActiveTeamSession()?.route_override === '/prg'
+  );
 
   // Portal Navigation & SPAT History State
   const [activeTab, setActiveTab] = useState<'checkin' | 'spat' | 'history' | 'videolab'>('spat');
@@ -179,6 +184,16 @@ const PrgPortal: React.FC = () => {
 
         if (error) throw error;
 
+        // Also check team_memberships via get_my_teams() so PRG squad members unlock /prg even if cohort_code wasn't backfilled
+        let prgMembershipMatch = readActiveTeamSession()?.route_override === '/prg';
+        if (!prgMembershipMatch) {
+          const { data: myTeams } = await supabase.rpc('get_my_teams');
+          if (Array.isArray(myTeams)) {
+            prgMembershipMatch = myTeams.some((t: any) => t?.route_override === '/prg');
+          }
+        }
+        setHasPrgTeamMembership(prgMembershipMatch);
+
         if (!data) {
           setProfile(null);
           prefillNamesFromUser(user);
@@ -203,6 +218,7 @@ const PrgPortal: React.FC = () => {
         loadedUserIdRef.current = null;
         setAuthError(err?.message || 'Unable to load your athlete profile.');
       } finally {
+        setProfileChecked(true);
         setProfileLoading(false);
       }
     },
@@ -234,11 +250,14 @@ const PrgPortal: React.FC = () => {
         } = await supabase.auth.getSession();
 
         if (!mounted) return;
-        setSession(currentSession);
-        setAuthLoading(false);
-
         if (currentSession?.user) {
+          setProfileLoading(true);
+          setSession(currentSession);
+          setAuthLoading(false);
           await loadUserWorkspace(currentSession.user);
+        } else {
+          setSession(currentSession);
+          setAuthLoading(false);
         }
       } catch (err) {
         console.error('Error initializing auth session:', err);
@@ -257,11 +276,22 @@ const PrgPortal: React.FC = () => {
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && nextSession?.user) {
         setAuthError(null);
         setAuthNotice(null);
-        loadUserWorkspace(nextSession.user);
+        const signedInUser = nextSession.user;
+        if (loadedUserIdRef.current !== signedInUser.id) {
+          setProfileLoading(true);
+          window.setTimeout(() => {
+            if (mounted) {
+              void loadUserWorkspace(signedInUser);
+            }
+          }, 0);
+        }
       } else if (event === 'SIGNED_OUT') {
+        console.warn('[PrgPortal] Supabase auth state changed to SIGNED_OUT');
         clearApexCachedStorage();
         loadedUserIdRef.current = null;
         setProfile(null);
+        setProfileChecked(false);
+        setHasPrgTeamMembership(false);
         setAssessments([]);
         setActiveTab('spat');
       }
@@ -641,8 +671,8 @@ const PrgPortal: React.FC = () => {
   const prgPageBg =
     'bg-gradient-to-br from-[#0e1a36] via-[#142347] to-[#1e1020] text-white';
 
-  // --- STATE 1: Initializing ---
-  if (authLoading || (session && profileLoading)) {
+  // --- STATE 1: Initializing (Wait while authLoading or profileLoading before rendering consent/login) ---
+  if (authLoading || (session && (profileLoading || !profileChecked))) {
     return (
       <div className={`min-h-screen ${prgPageBg} flex flex-col items-center justify-center px-4`}>
         <div className="flex flex-col items-center gap-4">
@@ -1290,8 +1320,8 @@ const PrgPortal: React.FC = () => {
     );
   }
 
-  // --- STATE 3C: PRG HP Camp Access Code Gate (Signed-in athlete without PRGHPCAMP2027 and not Coach/Admin) ---
-  if (!hasPrgCampAccess(profile, session.user)) {
+  // --- STATE 3C: PRG HP Camp Access Code Gate (Signed-in athlete without PRGHPCAMP2027 / PRG team membership and not Coach/Admin) ---
+  if (!hasPrgTeamMembership && !hasPrgCampAccess(profile, session.user)) {
     return (
       <div className={`min-h-screen ${prgPageBg} flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden`}>
         <div

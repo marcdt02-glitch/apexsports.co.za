@@ -78,7 +78,11 @@ const OAuthCallbackRouter: React.FC = () => {
         sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY) ||
           sessionStorage.getItem(PENDING_AUTH_INTENT_STORAGE_KEY)
       );
-      navigate(hasPending ? '/login' : '/login', { replace: true });
+      console.warn('[OAuthCallbackRouter] Automatic redirect to /login triggered:', {
+        pathname: location.pathname,
+        hasPending,
+      });
+      navigate('/login', { replace: true });
     };
 
     supabase.auth.getSession().then(({ data: { session } }) => {

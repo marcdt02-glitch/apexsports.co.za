@@ -122,6 +122,7 @@ const PortalLogin: React.FC = () => {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
+  const [profileChecked, setProfileChecked] = useState<boolean>(false);
   const [profile, setProfile] = useState<AthleteProfile | null>(null);
   const [verifiedTeam, setVerifiedTeam] = useState<TeamAccessResult | null>(null);
   const [verifiedCode, setVerifiedCode] = useState<string>('');
@@ -227,11 +228,17 @@ const PortalLogin: React.FC = () => {
     [navigate, upsertSupabasePrgAthlete]
   );
 
-  const rejectAndSignOut = useCallback(async (message: string) => {
+  const rejectAndSignOut = useCallback(async (message: string, reason = 'unspecified') => {
+    console.warn('[PortalLogin] Automatic sign-out / bounce to /login triggered:', {
+      reason,
+      message,
+      pathname: window.location.pathname,
+    });
     handledUserIdRef.current = null;
     await signOutAndClearApexCache();
     setSession(null);
     setProfile(null);
+    setProfileChecked(false);
     setVerifiedTeam(null);
     setVerifiedCode('');
     setRedirecting(false);
@@ -291,6 +298,8 @@ const PortalLogin: React.FC = () => {
 
       setProfileLoading(true);
       setOnboardingError(null);
+      let teamVerified = false;
+      let signedOutDuringFlow = false;
 
       try {
         // Ensure the shared Supabase client explicitly has the active session JWT attached before any RPC/table query
@@ -300,7 +309,11 @@ const PortalLogin: React.FC = () => {
             userId: user.id,
             email: user.email,
           });
-          await rejectAndSignOut('Session could not be established. Please sign in again.');
+          signedOutDuringFlow = true;
+          await rejectAndSignOut(
+            'Session could not be established. Please sign in again.',
+            'missing_session_jwt'
+          );
           return;
         }
 
@@ -373,8 +386,10 @@ const PortalLogin: React.FC = () => {
         // --- SIGN-UP CODE REDEMPTION ---
         if (effectiveIntent === 'signup') {
           if (!submittedCode) {
+            signedOutDuringFlow = true;
             await rejectAndSignOut(
-              'A valid Team / Access Code is required to create an account.'
+              'A valid Team / Access Code is required to create an account.',
+              'signup_missing_code'
             );
             return;
           }
@@ -382,13 +397,16 @@ const PortalLogin: React.FC = () => {
           const redeemRes = await redeemTeamCode(submittedCode);
           if (redeemRes.error || !redeemRes.data) {
             console.error('redeem_team_code error:', redeemRes.error);
+            signedOutDuringFlow = true;
             await rejectAndSignOut(
               redeemRes.error ||
-                'Invalid team access code. Please check the code provided by your coach or academy.'
+                'Invalid team access code. Please check the code provided by your coach or academy.',
+              'redeem_team_code_failed'
             );
             return;
           }
 
+          teamVerified = true;
           writeActiveTeamSession({ ...redeemRes.data, code: submittedCode });
           setVerifiedTeam(redeemRes.data);
           setVerifiedCode(submittedCode);
@@ -414,7 +432,7 @@ const PortalLogin: React.FC = () => {
             return;
           }
 
-          // If athlete still needs age/sport/POPIA onboarding, show the full onboarding step pre-filled with their name
+          // If athlete still needs age/sport/POPIA onboarding, keep them on the onboarding/POPIA screen
           if (!syncedProfile || !syncedProfile.age || profileNeedsPopiaConsent(syncedProfile)) {
             if (syncedProfile?.first_name) setFirstName(syncedProfile.first_name);
             if (syncedProfile?.last_name) setLastName(syncedProfile.last_name);
@@ -435,7 +453,8 @@ const PortalLogin: React.FC = () => {
             userId: user.id,
             email: user.email,
           });
-          await rejectAndSignOut(ACCESS_DENIED_CODE_MSG);
+          signedOutDuringFlow = true;
+          await rejectAndSignOut(ACCESS_DENIED_CODE_MSG, 'signin_missing_code');
           return;
         }
 
@@ -446,10 +465,12 @@ const PortalLogin: React.FC = () => {
             userId: user.id,
             email: user.email,
           });
-          await rejectAndSignOut(ACCESS_DENIED_CODE_MSG);
+          signedOutDuringFlow = true;
+          await rejectAndSignOut(ACCESS_DENIED_CODE_MSG, 'verify_user_team_code_failed');
           return;
         }
 
+        teamVerified = true;
         writeActiveTeamSession({ ...verifyRes.data, code: submittedCode });
         setVerifiedTeam(verifyRes.data);
         setVerifiedCode(submittedCode);
@@ -494,10 +515,22 @@ const PortalLogin: React.FC = () => {
         }
       } catch (err: any) {
         console.error('Error verifying athlete login:', err);
+        if (teamVerified) {
+          // Team access was already verified — never bounce back to /login on a post-verification error
+          setOnboardingError(
+            err?.message || 'Unable to finish loading your profile. Please complete your details below.'
+          );
+          return;
+        }
+        signedOutDuringFlow = true;
         await rejectAndSignOut(
-          err?.message || 'Unable to verify your team access code. Please try again.'
+          err?.message || 'Unable to verify your team access code. Please try again.',
+          'handleSignedInUser_catch'
         );
       } finally {
+        if (!signedOutDuringFlow) {
+          setProfileChecked(true);
+        }
         setProfileLoading(false);
       }
     },
@@ -540,11 +573,14 @@ const PortalLogin: React.FC = () => {
         } = await supabase.auth.getSession();
 
         if (!mounted) return;
-        setSession(currentSession);
-        setAuthLoading(false);
-
         if (currentSession?.user && !emailAuthInFlightRef.current) {
+          setProfileLoading(true);
+          setSession(currentSession);
+          setAuthLoading(false);
           await handleSignedInUser(currentSession.user, currentSession);
+        } else {
+          setSession(currentSession);
+          setAuthLoading(false);
         }
       } catch (err) {
         console.error('Error initializing auth session:', err);
@@ -558,29 +594,39 @@ const PortalLogin: React.FC = () => {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
-      setSession(nextSession);
 
-      // While handleEmailAuth is explicitly running setSession -> RPC, don't let onAuthStateChange race ahead
+      // While handleEmailAuth is explicitly running signIn/setSession -> RPC, do NOT mutate session or race ahead
       if (emailAuthInFlightRef.current) return;
+
+      if (event === 'SIGNED_OUT') {
+        console.warn('[PortalLogin] Supabase auth state changed to SIGNED_OUT');
+        clearApexCachedStorage();
+        handledUserIdRef.current = null;
+        setSession(null);
+        setProfile(null);
+        setProfileChecked(false);
+        setVerifiedTeam(null);
+        setVerifiedCode('');
+        setRedirecting(false);
+        return;
+      }
+
+      setSession(nextSession);
 
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && nextSession?.user) {
         setAuthError(null);
         setAuthNotice(null);
         const signedInUser = nextSession.user;
         const signedInSession = nextSession;
-        // Defer outside Supabase's onAuthStateChange callback so the session JWT & auth lock finish committing before RPC calls
-        window.setTimeout(() => {
-          if (mounted && !emailAuthInFlightRef.current) {
-            void handleSignedInUser(signedInUser, signedInSession);
-          }
-        }, 0);
-      } else if (event === 'SIGNED_OUT') {
-        clearApexCachedStorage();
-        handledUserIdRef.current = null;
-        setProfile(null);
-        setVerifiedTeam(null);
-        setVerifiedCode('');
-        setRedirecting(false);
+        if (handledUserIdRef.current !== signedInUser.id) {
+          setProfileLoading(true);
+          // Defer outside Supabase's onAuthStateChange callback so the session JWT & auth lock finish committing before RPC calls
+          window.setTimeout(() => {
+            if (mounted && !emailAuthInFlightRef.current) {
+              void handleSignedInUser(signedInUser, signedInSession);
+            }
+          }, 0);
+        }
       }
     });
 
@@ -947,7 +993,8 @@ const PortalLogin: React.FC = () => {
       if (updateError) throw updateError;
       const resolved = updatedProfile as AthleteProfile;
       setProfile(resolved);
-      routeByTeamAndProfile(resolved, verifiedTeam);
+      const teamToRoute = verifiedTeam || readActiveTeamSession();
+      routeByTeamAndProfile(resolved, teamToRoute);
     } catch (err: any) {
       console.error('Failed to update POPIA consent:', err);
       setOnboardingError(err?.message || 'Unable to save consent. Please try again.');
@@ -975,8 +1022,8 @@ const PortalLogin: React.FC = () => {
     </div>
   );
 
-  // --- STATE 1: Initializing / Redirecting ---
-  if (authLoading || (session && profileLoading) || redirecting) {
+  // --- STATE 1: Initializing / Verifying / Redirecting ---
+  if (authLoading || (session && (profileLoading || !profileChecked || authBusy)) || redirecting) {
     return (
       <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 pt-24 relative overflow-hidden">
         {AmbientBackdrop}
@@ -1291,6 +1338,24 @@ const PortalLogin: React.FC = () => {
               </button>
             </form>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- STATE 3.5: Signed-in user whose consent is complete — never fall through to login form ---
+  if (session) {
+    return (
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 pt-24 relative overflow-hidden">
+        {AmbientBackdrop}
+        <div className="flex flex-col items-center gap-4 relative z-10">
+          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-white/10 to-white/[0.02] border border-white/10">
+            <img src="/images/logo.png" alt="Apex Sports Logo" className="w-12 h-12 object-contain" />
+          </div>
+          <div className="w-6 h-6 border-2 border-neutral-700 border-t-white rounded-full animate-spin" />
+          <p className="text-[11px] font-mono uppercase tracking-[0.25em] text-neutral-400">
+            Opening Your Portal...
+          </p>
         </div>
       </div>
     );
