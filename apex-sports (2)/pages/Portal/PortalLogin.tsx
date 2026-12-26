@@ -30,6 +30,9 @@ import {
   getPostAuthDestination,
   PENDING_ACCESS_CODE_STORAGE_KEY,
   PRG_CAMP_ACCESS_CODE,
+  consumePendingAccessCode,
+  clearApexCachedStorage,
+  signOutAndClearApexCache,
 } from '../../lib/supabase';
 import {
   PopiaConsentFields,
@@ -64,14 +67,6 @@ const GoogleMark: React.FC = () => (
   </svg>
 );
 
-const readStoredPendingCode = (): string => {
-  try {
-    return (sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY) || '').trim().toUpperCase();
-  } catch {
-    return '';
-  }
-};
-
 const writeStoredPendingCode = (rawCode: string): string => {
   const normalized = rawCode.trim().toUpperCase();
   try {
@@ -80,6 +75,7 @@ const writeStoredPendingCode = (rawCode: string): string => {
     } else {
       sessionStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
     }
+    localStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
   } catch {
     // Ignore storage quota / privacy mode errors
   }
@@ -89,6 +85,7 @@ const writeStoredPendingCode = (rawCode: string): string => {
 const clearStoredPendingCode = () => {
   try {
     sessionStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
+    localStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -243,11 +240,11 @@ const PortalLogin: React.FC = () => {
       setRetryCodeError(null);
 
       try {
-        const storedPendingCode = readStoredPendingCode();
+        // Immediately consume (read + delete) any pending OAuth/login code so it can never persist to future logins
+        const storedPendingCode = consumePendingAccessCode();
         const metadataPendingCode = String(user.user_metadata?.pending_access_code || '')
           .trim()
           .toUpperCase();
-        const pendingCode = storedPendingCode || metadataPendingCode;
 
         const { data, error } = await supabase
           .from('profiles')
@@ -259,12 +256,12 @@ const PortalLogin: React.FC = () => {
 
         // First-time user (no profiles row yet): pre-fill onboarding form
         if (!data) {
+          const initialCode = storedPendingCode || metadataPendingCode;
           setProfile(null);
           prefillNamesFromUser(user);
-          if (pendingCode) {
-            setAccessCode(pendingCode);
-            const codeCheck = await validateAccessCode(pendingCode);
-            clearStoredPendingCode();
+          if (initialCode) {
+            setAccessCode(initialCode);
+            const codeCheck = await validateAccessCode(initialCode);
             if (!codeCheck.valid) {
               setOnboardingError(codeCheck.error || UNRECOGNIZED_CODE_MESSAGE);
             }
@@ -282,10 +279,9 @@ const PortalLogin: React.FC = () => {
         setParentEmail(loadedProfile.parent_email || '');
         setGuardianConsent(Boolean(loadedProfile.guardian_consent));
 
-        // If the user typed an Access / Club Code on login (Email or Google), validate & save it now
+        // Only apply a pending code if the user actively submitted it during this login session
         if (storedPendingCode) {
           const codeCheck = await validateAccessCode(storedPendingCode);
-          clearStoredPendingCode();
 
           if (!codeCheck.valid || !codeCheck.accessCode) {
             setProfile(loadedProfile);
@@ -373,6 +369,7 @@ const PortalLogin: React.FC = () => {
         setAuthNotice(null);
         handleSignedInUser(nextSession.user);
       } else if (event === 'SIGNED_OUT') {
+        clearApexCachedStorage();
         handledUserIdRef.current = null;
         setProfile(null);
         setRedirecting(false);
@@ -737,8 +734,7 @@ const PortalLogin: React.FC = () => {
   };
 
   const handleSignOut = async () => {
-    clearStoredPendingCode();
-    await supabase.auth.signOut();
+    await signOutAndClearApexCache();
     setEmail('');
     setPassword('');
     setAuthAccessCode('');

@@ -22,7 +22,7 @@ import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { generateTechnicalReport, generateDevelopmentReport, generateExecutiveReport, generateQuarterlyReport } from '../../services/ReportService';
 import { PortalCoaching } from '../../components/Coaching/PortalCoaching';
-import { supabase, formatSupabaseError, getAuthenticatedUserId } from '../../lib/supabase';
+import { supabase, formatSupabaseError, getAuthenticatedUserId, signOutAndClearApexCache } from '../../lib/supabase';
 
 
 
@@ -1221,8 +1221,8 @@ const AthleteDashboard: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={async () => {
-                                    await supabase.auth.signOut().catch(() => {});
-                                    navigate(athlete.membershipType === 'PRG' ? '/prg' : '/');
+                                    await signOutAndClearApexCache();
+                                    navigate(athlete.membershipType === 'PRG' ? '/prg' : '/portal');
                                 }}
                                 className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-500 hover:bg-neutral-800 transition-all"
                             >

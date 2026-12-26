@@ -27,8 +27,12 @@ CREATE TABLE IF NOT EXISTS public.access_codes (
 
 -- Seed PRG HP Camp cohort code
 INSERT INTO public.access_codes (code, label, cohort_code, access_tier, is_active)
-VALUES ('PRG-HP26', 'PRG HP Camp 2026', 'PRG-HP26', 'pilot', true)
-ON CONFLICT (code) DO NOTHING;
+VALUES ('PRGHPCAMP2027', 'PRG HP Camp 2027', 'PRGHPCAMP2027', 'pilot', true)
+ON CONFLICT (code) DO UPDATE SET
+  label = EXCLUDED.label,
+  cohort_code = EXCLUDED.cohort_code,
+  access_tier = EXCLUDED.access_tier,
+  is_active = true;
 
 -- 3. Grant read access and enable RLS on public.access_codes
 GRANT SELECT ON TABLE public.access_codes TO authenticated;

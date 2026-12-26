@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { AthleteData, parseAthleteData, MOCK_CSV_DATA } from '../utils/dataEngine';
 import { fetchAthleteFromGoogle } from '../utils/googleIntegration';
-import { supabase, isSupabaseConfigured, AthleteProfile, isPrgProfile } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, AthleteProfile, isPrgProfile, clearApexCachedStorage } from '../lib/supabase';
 
 const buildPrgAthleteFromProfile = (profile: AthleteProfile): AthleteData => {
     const fullName =
@@ -180,7 +180,12 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             }
         });
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT' && active) {
+                clearApexCachedStorage();
+                setData(parseAthleteData(MOCK_CSV_DATA));
+                return;
+            }
             if (session?.user && active) {
                 syncProfile(session.user.id);
             }

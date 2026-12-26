@@ -164,8 +164,60 @@ export interface AthleteProfile {
   created_at?: string;
 }
 
-export const PRG_CAMP_ACCESS_CODE = 'PRG-HP26' as const;
+export const PRG_CAMP_ACCESS_CODE = 'PRGHPCAMP2027' as const;
 export const PENDING_ACCESS_CODE_STORAGE_KEY = 'apex_pending_access_code' as const;
+
+export const consumePendingAccessCode = (): string => {
+  let raw = '';
+  try {
+    raw = sessionStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY) || '';
+    sessionStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+  try {
+    if (!raw) {
+      raw = localStorage.getItem(PENDING_ACCESS_CODE_STORAGE_KEY) || '';
+    }
+    localStorage.removeItem(PENDING_ACCESS_CODE_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+  return raw.trim().toUpperCase();
+};
+
+export const clearApexCachedStorage = (): void => {
+  const clearMatching = (storage: Storage) => {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (
+          key &&
+          (key === PENDING_ACCESS_CODE_STORAGE_KEY ||
+            key.startsWith('apex_') ||
+            key === 'google_access_token')
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => storage.removeItem(k));
+    } catch {
+      // Ignore storage access errors
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    clearMatching(window.sessionStorage);
+    clearMatching(window.localStorage);
+  }
+};
+
+export const signOutAndClearApexCache = async (): Promise<void> => {
+  clearApexCachedStorage();
+  await supabase.auth.signOut().catch(() => {});
+  clearApexCachedStorage();
+};
 
 const COACH_ADMIN_EMAILS = new Set([
   'admin@apexsports.co.za',

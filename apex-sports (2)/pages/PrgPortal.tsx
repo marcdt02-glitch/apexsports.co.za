@@ -35,6 +35,8 @@ import {
   hasPrgCampAccess,
   isCoachOrAdmin,
   PRG_CAMP_ACCESS_CODE,
+  signOutAndClearApexCache,
+  clearApexCachedStorage,
 } from '../lib/supabase';
 import { useData } from '../context/DataContext';
 import { ApexLogo } from '../components/ApexLogo';
@@ -256,6 +258,7 @@ const PrgPortal: React.FC = () => {
         setAuthNotice(null);
         loadUserWorkspace(nextSession.user);
       } else if (event === 'SIGNED_OUT') {
+        clearApexCachedStorage();
         loadedUserIdRef.current = null;
         setProfile(null);
         setAssessments([]);
@@ -597,7 +600,7 @@ const PrgPortal: React.FC = () => {
   };
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
+    await signOutAndClearApexCache();
     setEmail('');
     setPassword('');
     setAuthError(null);
@@ -1286,7 +1289,7 @@ const PrgPortal: React.FC = () => {
     );
   }
 
-  // --- STATE 3C: PRG HP Camp Access Code Gate (Signed-in athlete without PRG-HP26 and not Coach/Admin) ---
+  // --- STATE 3C: PRG HP Camp Access Code Gate (Signed-in athlete without PRGHPCAMP2027 and not Coach/Admin) ---
   if (!hasPrgCampAccess(profile, session.user)) {
     return (
       <div className={`min-h-screen ${prgPageBg} flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden`}>
